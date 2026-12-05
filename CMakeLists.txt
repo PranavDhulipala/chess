@@ -52,6 +52,9 @@ add_library(chess_app
 )
 target_link_libraries(chess_app PUBLIC chess_engine)
 
+# chess_async (+ chess_asio_engine if Asio is installed): track 5.
+add_subdirectory(src/async)
+
 # ---------------------------------------------------------------------------
 # Command-line tools
 # ---------------------------------------------------------------------------
@@ -92,6 +95,15 @@ function(chess_test name track)
 endfunction()
 chess_test(chess_tests track0 tests/core_tests.cpp)
 chess_test(engine_tests track4 tests/engine_tests.cpp)
+chess_test(async_tests track5 tests/async_tests.cpp)
+target_link_libraries(async_tests PRIVATE chess_async)
+if(CHESSCPP_HAS_ASIO)
+    chess_test(asio_engine_tests track5 tests/asio_engine_tests.cpp)
+    target_link_libraries(asio_engine_tests PRIVATE chess_asio_engine)
+    add_executable(hung_engine tests/hung_engine.cpp)  # a UCI engine that hangs on "go"
+    target_compile_definitions(asio_engine_tests PRIVATE CHESSCPP_HUNG_ENGINE="$<TARGET_FILE:hung_engine>")
+    add_dependencies(asio_engine_tests hung_engine)
+endif()
 chess_test(app_tests track7 tests/app_tests.cpp)
 
 # ---------------------------------------------------------------------------
