@@ -4,8 +4,8 @@
 //   chess_match --a own --b uci=/usr/games/stockfish,skill=3 --games 100
 //
 // Player specs (comma-separated):
-//   own[,threads=N][,hash=MB][,tt=0][,qs=0][,pvs=0][,mvvlva=0][,killers=0][,history=0][,nmp=0][,lmr=0]
-//       our engine, in-process (OwnEngine); features switched off with =0
+//   own[,threads=N][,hash=MB][,tt=0][,qs=0][,pvs=0][,mvvlva=0][,killers=0][,history=0][,nmp=0][,lmr=0][,skill=N]
+//       our engine, in-process (OwnEngine); features switched off with =0; skill N caps the depth at 1 + N/2
 //   uci=<path>[,skill=N][,elo=N][,threads=N]
 //       any UCI engine as a child process (UciEngine): Stockfish, chesscpp_engine ...
 //
@@ -64,6 +64,7 @@ std::expected<match::Player, std::string> parse_player(const std::string& spec) 
             else if (kv[0] == "history") f.history = on;
             else if (kv[0] == "nmp") f.null_move = on;
             else if (kv[0] == "lmr") f.late_move_reductions = on;
+            else if (kv[0] == "skill") p.strength = Strength::skill(to_int(kv[1]));  // depth 1 + skill/2
             else return std::unexpected("unknown option " + kv[0]);
         }
         p.make = [options] { return std::make_unique<OwnEngine>(options); };

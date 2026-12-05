@@ -33,7 +33,7 @@ SprtBounds sprt_bounds(double alpha, double beta) {
 }
 
 double sprt_llr(const WDL& wdl, double elo0, double elo1) {
-    // BEGIN SOLUTION(track9): SPRT: LLR = N·(s1 − s0)·(2x − s0 − s1) / (2v), with x the mean score, v the per-game variance, s_i = elo_to_score(elo_i).
+    // BEGIN SOLUTION(track9): SPRT: LLR = N*(s1 - s0)*(2x - s0 - s1) / (2v), with x the mean score, v the per-game variance, s_i = elo_to_score(elo_i).
     const int n = wdl.games();
     if (n == 0) return 0;
     const double x = wdl.score();
@@ -46,7 +46,7 @@ double sprt_llr(const WDL& wdl, double elo0, double elo1) {
     }
     const double s0 = elo_to_score(elo0), s1 = elo_to_score(elo1);
     return n * (s1 - s0) * (2 * x - s0 - s1) / (2 * v);
-    // STUB (void)wdl; (void)elo0; (void)elo1; (void)variance;
+    // STUB (void)wdl; (void)elo0; (void)elo1;
     // STUB return 0;
     // END SOLUTION
 }
