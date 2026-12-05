@@ -183,7 +183,9 @@ TEST(NetServer, HelloIsRequiredAndVersionIsChecked) {
     }
     {
         RawConnection raw(ts.server->port());
-        ASSERT_FALSE(raw.send(Envelope{1, Hello{99, "future"}}));
+        // Track 12: a newer client (99) is answered with our version; only
+        // versions below MinProtocolVersion are refused.
+        ASSERT_FALSE(raw.send(Envelope{1, Hello{0, "prehistoric"}}));
         auto reply = raw.receive();
         ASSERT_TRUE(reply);
         EXPECT_EQ(std::get<Error>(reply->body).error_code(), ErrorCode::UnsupportedVersion);

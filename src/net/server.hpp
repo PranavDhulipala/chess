@@ -19,6 +19,20 @@
 //
 // Persistence: finished games go to the GameRepository through GameService;
 // a timer publishes the outbox events ("game.saved") with `on_game_saved`.
+//
+// Track 12 (operations):
+// - protocol versions: a client's Hello offers its newest version; the server
+//   answers with min(offer, max_protocol_version) and speaks that version on
+//   the connection (docs/api/ADR-0005), so old and new clients and servers mix;
+// - observability: Prometheus metrics (GET /metrics), JSON logs, a tracing
+//   span around every move (its trace id comes from Move.trace_id or an HTTP
+//   traceparent header, and reaches the database spans and the log lines);
+// - health: GET /api/live (the process answers) and GET /api/ready (the
+//   HealthMonitor's checks: database, engine; 503 while draining);
+// - graceful shutdown: drain() stops accepting, refuses new games, lets the
+//   games in progress finish until a deadline, aborts (and stores) the rest,
+//   flushes the outbox, and sends everything queued before closing;
+// - fault injection for drills: the flag fault.drop_connection_pct.
 
 #include <chrono>
 #include <cstdint>
@@ -32,6 +46,11 @@
 #include "net/frame.hpp"
 #include "net/game_service.hpp"
 #include "net/resolve.hpp"
+#include "ops/flags.hpp"
+#include "ops/health.hpp"
+#include "ops/log.hpp"
+#include "ops/metrics.hpp"
+#include "ops/trace.hpp"
 
 namespace chess::net {
 
@@ -60,6 +79,35 @@ struct ServerOptions {
     std::chrono::milliseconds outbox_interval{1'000};
     storage::Publisher on_game_saved;  // receives outbox events; default: logged
     std::function<void(std::string_view)> log;  // default: silent
+
+    // --- Track 12 ----------------------------------------------------------------
+    // The newest protocol version spoken; a client offering more is answered
+    // with this one. `negotiate_down = false` restores the v1 server's strict
+    // rule (exactly max_protocol_version or UnsupportedVersion): the tests use
+    // max 1 + strict to play the part of an old server.
+    std::uint32_t max_protocol_version = ProtocolVersion;
+    bool negotiate_down = true;
+    std::string version = "dev";  // GET /api/version, chess_build_info
+
+    // Each may be null. Without a registry the server keeps its own (so GET
+    // /metrics always works); without a monitor /api/ready only reflects
+    // draining. The flags are read on every use: changes apply at once.
+    ops::MetricsRegistry* metrics = nullptr;
+    ops::Logger* logger = nullptr;
+    ops::Tracer* tracer = nullptr;
+    ops::SpanSink* spans = nullptr;  // GET /api/traces: the recent spans
+    const ops::FeatureFlags* flags = nullptr;
+    ops::HealthMonitor* health = nullptr;
+};
+
+// What drain() did.
+struct DrainReport {
+    int live_at_start = 0;   // games in progress when the drain began
+    int finished = 0;        // ... that ended normally before the deadline
+    int aborted = 0;         // ... still running at the deadline: ended "*" and stored
+    int events_flushed = 0;  // outbox events published during the drain
+    bool deadline_hit = false;
+    std::chrono::milliseconds took{0};
 };
 
 struct ServerStats {
@@ -87,6 +135,18 @@ public:
     // Binds, listens and starts the I/O threads.
     std::expected<void, std::string> start();
     void stop();
+
+    // Graceful shutdown, part 1 (call stop() after it): turn unready (/api/ready
+    // 503) and refuse new games (ShuttingDown); keep accepting connections
+    // for `unready_grace` (so the load balancer notices), then stop
+    // accepting, wait up to `deadline` for the games in progress, abort the
+    // rest, flush the outbox, and flush every connection's queued messages.
+    // Blocks; call it from outside the I/O threads (e.g. the main thread).
+    DrainReport drain(std::chrono::milliseconds deadline, std::chrono::milliseconds unready_grace = {});
+    bool draining() const;
+
+    // The Prometheus text of GET /metrics (gauges refreshed first).
+    std::string metrics_text();
 
     std::uint16_t port() const;
     std::uint16_t tls_port() const;

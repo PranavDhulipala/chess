@@ -202,6 +202,10 @@ chess_test(app_tests track7
 
 # Track 12: persistence (chess_storage, chess_db, storage_tests); needs SQLite.
 add_subdirectory(src/storage)
+# Track 12, part 2: production operations (chess_ops: logs, metrics, traces,
+# config, flags, health; chess_ops_server: instrumented repository, engine
+# monitor). Needs nlohmann-json; prometheus-cpp and opentelemetry-cpp optional.
+add_subdirectory(src/ops)
 # Track 8: networking (chess_net, chess_server, chess_client); needs Asio,
 # OpenSSL, nlohmann-json and chess_storage. The gRPC parts need gRPC (Linux).
 add_subdirectory(src/net)
@@ -223,6 +227,20 @@ if(CHESSCPP_HAS_NET)
     if(CHESSCPP_HAS_GRPC)
         chess_test(grpc_tests track8 tests/net_grpc_tests.cpp)
         target_link_libraries(grpc_tests PRIVATE chess_grpc_analysis)
+    endif()
+endif()
+# Track 12, part 2: operations (src/ops) and the server's production features.
+if(TARGET chess_ops_server)
+    chess_test(ops_tests track12 tests/ops_tests.cpp)
+    target_link_libraries(ops_tests PRIVATE chess_ops_server)
+    find_package(nlohmann_json CONFIG REQUIRED)
+    target_link_libraries(ops_tests PRIVATE nlohmann_json::nlohmann_json)
+endif()
+if(CHESSCPP_HAS_NET)
+    chess_test(net_ops_tests track12 tests/net_evolution_tests.cpp tests/net_ops_tests.cpp)
+    target_link_libraries(net_ops_tests PRIVATE chess_net chess_ops_server OpenSSL::SSL OpenSSL::Crypto)
+    if(MSVC)
+        target_compile_options(net_ops_tests PRIVATE /bigobj)
     endif()
 endif()
 chess_test(language_tests track1 tests/language_tests.cpp tests/pgn_tests.cpp)
