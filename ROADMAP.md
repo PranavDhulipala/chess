@@ -99,6 +99,10 @@ Set this up early so every later track uses it.
 - Benchmarks with Google Benchmark; avoid measuring the optimizer away.
 - Fuzzing: FEN, SAN, PGN and UCI parsers with libFuzzer; fix what it finds.
 
+**Git and code review**
+- Branching (trunk-based with short-lived branches), small reviewable commits, rebasing vs merging, `git bisect` to find a regression.
+- Pull requests: description template, self-review checklist, reviewing someone else's change, CODEOWNERS, protected branches with required checks.
+
 **Static analysis and CI**
 - `clang-tidy`, warnings as errors, ASan + UBSan and TSan jobs, coverage report, a fuzz smoke test.
 
@@ -181,7 +185,8 @@ Set this up early so every later track uses it.
 **10A. SIMD and CPU performance**
 - An NNUE-style evaluator: scalar C++ first, then AVX2 intrinsics; auto-vectorization reports; LTO and PGO.
 
-**10B. CUDA and GPU programming** (needs an NVIDIA GPU)
+**10B. CUDA and GPU programming** (optional: needs an NVIDIA GPU)
+- CUDA is optional: the evaluator always has a CPU path (scalar and SIMD), CMake builds the GPU backend only when the CUDA toolkit is found, and the tests run the same positions through every backend that is present. Without a GPU, do the batching and memory-layout parts on the CPU.
 - A batched evaluation kernel versus the CPU: memory hierarchy, coalescing, host↔device transfer, streams; profile with Nsight Systems and Nsight Compute.
 
 **10C. Python/C++ interoperability**
@@ -204,6 +209,7 @@ Set this up early so every later track uses it.
 **Release engineering**
 - Semantic versioning, a changelog, reproducible builds (verify two builds are byte-identical).
 - A CI release pipeline: Windows and Linux artifacts, Docker images, an apt repository.
+- **Containers:** multi-stage Dockerfiles for `chess_server` and `chess_analyzerd` (small runtime images, non-root user, health checks), image scanning, and a Compose file for local runs.
 - SBOM generation (CycloneDX); signed releases (Sigstore / cosign).
 - Crash reporting (minidumps with crashpad) and opt-in telemetry.
 
