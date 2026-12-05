@@ -13,7 +13,8 @@ static int32_t evaluate(const char* fen) {
 }
 
 #if defined(FUTURE_ABI)
-static const chess_plugin_v1 plugin = {99u, sizeof(chess_plugin_v1), "future", "built for ABI 99", evaluate, NULL};
+static const chess_plugin_v1 plugin = {
+    .abi_major = 99u, .struct_size = sizeof(chess_plugin_v1), .name = "future", .description = "built for ABI 99", .evaluate = evaluate};
 CHESS_PLUGIN_EXPORT const chess_plugin_v1* chess_plugin_entry_v1(uint32_t host_abi_major) {
     (void)host_abi_major;
     return &plugin; /* wrongly ignores the host's version: the host must still check */

@@ -8,6 +8,7 @@
  * (check: nm -D --defined-only material.so).
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "daemon/plugin_abi.h"
@@ -70,13 +71,32 @@ static size_t annotate(const char* fen_before, const char* move_uci, const char*
     return (size_t)n < out_size ? (size_t)n : out_size - 1;
 }
 
+/* ABI 1.1: explains its evaluation in words. */
+static size_t explain(const char* fen, char* out, size_t out_size) {
+    int white = 0, black = 0;
+    if (!fen || !*fen || out_size == 0) return 0;
+    material(fen, &white, &black);
+    const int diff = white - black;
+    int n;
+    if (diff == 0) {
+        n = snprintf(out, out_size, "material is equal");
+    } else {
+        n = snprintf(out, out_size, "%s is up %d.%02d pawns", diff > 0 ? "White" : "Black", abs(diff) / 100, abs(diff) % 100);
+    }
+    if (n < 0) return 0;
+    return (size_t)n < out_size ? (size_t)n : out_size - 1;
+}
+
 static const chess_plugin_v1 plugin = {
-    CHESS_PLUGIN_ABI_MAJOR,
-    sizeof(chess_plugin_v1),
-    "material",
-    "material balance in centipawns; notes captures and promotions",
-    evaluate,
-    annotate,
+    .abi_major = CHESS_PLUGIN_ABI_MAJOR,
+    .struct_size = sizeof(chess_plugin_v1),
+    .name = "material",
+    .description = "material balance in centipawns; notes captures and promotions",
+    .evaluate = evaluate,
+    .annotate = annotate,
+    .abi_minor = CHESS_PLUGIN_ABI_MINOR,
+    .version = "1.1.0",
+    .explain = explain,
 };
 
 CHESS_PLUGIN_EXPORT const chess_plugin_v1* chess_plugin_entry_v1(uint32_t host_abi_major) {

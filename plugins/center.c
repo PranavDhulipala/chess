@@ -34,9 +34,16 @@ static int32_t evaluate(const char* fen) {
     return score;
 }
 
+/* Designated initialisers: fields this plugin doesn't set (annotate, the 1.1
+   explain) are zero, and a recompile against a newer header still compiles. */
 static const chess_plugin_v1 plugin = {
-    CHESS_PLUGIN_ABI_MAJOR, sizeof(chess_plugin_v1), "center", "central control: pieces on d4/e4/d5/e5 and around them",
-    evaluate, NULL,
+    .abi_major = CHESS_PLUGIN_ABI_MAJOR,
+    .struct_size = sizeof(chess_plugin_v1),
+    .name = "center",
+    .description = "central control: pieces on d4/e4/d5/e5 and around them",
+    .evaluate = evaluate,
+    .annotate = NULL,
+    .abi_minor = CHESS_PLUGIN_ABI_MINOR,
 };
 
 CHESS_PLUGIN_EXPORT const chess_plugin_v1* chess_plugin_entry_v1(uint32_t host_abi_major) {
