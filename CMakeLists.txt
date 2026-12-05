@@ -106,3 +106,12 @@ if(CHESSCPP_BUILD_APP)
         add_subdirectory(src/ui)
     endif()
 endif()
+
+# ---------------------------------------------------------------------------
+# Track 6: Linux systems programming: the chess_analyzerd daemon, plugins,
+# client, tests and the .deb package. Linux only.
+# ---------------------------------------------------------------------------
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_subdirectory(src/daemon)
+    include(cmake/packaging.cmake)
+endif()
