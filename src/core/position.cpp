@@ -444,6 +444,22 @@ void Position::undo_move(const Move& m, const UndoInfo& undo) {
     // END SOLUTION
 }
 
+UndoInfo Position::do_null_move() {
+    UndoInfo undo{NoPiece, castling_, en_passant_, halfmove_clock_, key_};
+    key_ ^= zobrist::en_passant(en_passant_) ^ zobrist::keys.black_to_move;
+    en_passant_ = NoSquare;
+    ++halfmove_clock_;
+    side_ = ~side_;
+    return undo;
+}
+
+void Position::undo_null_move(const UndoInfo& undo) {
+    side_ = ~side_;
+    en_passant_ = undo.en_passant;
+    halfmove_clock_ = undo.halfmove_clock;
+    key_ = undo.key;
+}
+
 void Position::make_move(const Move& m) { (void)do_move(m); }
 
 Position Position::after(const Move& m) const {
