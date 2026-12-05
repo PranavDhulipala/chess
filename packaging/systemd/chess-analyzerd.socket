@@ -1,0 +1,14 @@
+# The listening socket for chess-analyzerd.service. systemd creates it at
+# boot; the daemon starts on the first connection and receives it as fd 3.
+[Unit]
+Description=ChessCpp analysis daemon socket
+
+[Socket]
+ListenStream=/run/chess-analyzerd.sock
+# Any local user may ask for an analysis. Use 0660 + SocketGroup= to restrict.
+SocketMode=0666
+# One service instance for all connections (Accept=no is the default).
+Accept=no
+
+[Install]
+WantedBy=sockets.target

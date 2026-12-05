@@ -1,0 +1,39 @@
+# Opening lines for the default chess_analyzerd book (built by chess_book_build).
+# One line per opening: UCI moves from the start position. '#' starts a comment.
+# Every (position, move) on a line adds 1 to that move's weight.
+
+# 1.e4
+e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7          # Ruy Lopez, closed
+e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6                    # Italian, Giuoco Piano
+e2e4 e7e5 g1f3 b8c6 d2d4 e5d4 f3d4                         # Scotch
+e2e4 e7e5 g1f3 g8f6 f3e5 d7d6 e5f3 f6e4                    # Petrov
+e2e4 e7e5 f2f4 e5f4                                        # King's Gambit accepted
+e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6          # Sicilian Najdorf
+e2e4 c7c5 g1f3 b8c6 d2d4 c5d4 f3d4 g8f6 b1c3 e7e5          # Sicilian Sveshnikov
+e2e4 c7c5 b1c3 b8c6 g2g3                                   # Closed Sicilian
+e2e4 c7c5 c2c3 g8f6 e4e5 f6d5                              # Sicilian Alapin
+e2e4 e7e6 d2d4 d7d5 b1c3 g8f6 c1g5                         # French, classical
+e2e4 e7e6 d2d4 d7d5 e4e5 c7c5 c2c3                         # French, advance
+e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4 c8f5                    # Caro-Kann, classical
+e2e4 c7c6 d2d4 d7d5 e4e5 c8f5                              # Caro-Kann, advance
+e2e4 d7d5 e4d5 d8d5 b1c3 d5a5                              # Scandinavian
+e2e4 g8f6 e4e5 f6d5 d2d4 d7d6                              # Alekhine
+e2e4 d7d6 d2d4 g8f6 b1c3 g7g6                              # Pirc
+
+# 1.d4
+d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7                    # Queen's Gambit Declined
+d2d4 d7d5 c2c4 d5c4 g1f3 g8f6 e2e3 e7e6                    # Queen's Gambit Accepted
+d2d4 d7d5 c2c4 c7c6 g1f3 g8f6 b1c3 d5c4                    # Slav
+d2d4 g8f6 c2c4 e7e6 b1c3 f8b4                              # Nimzo-Indian
+d2d4 g8f6 c2c4 e7e6 g1f3 b7b6                              # Queen's Indian
+d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6 g1f3 e8g8          # King's Indian
+d2d4 g8f6 c2c4 g7g6 b1c3 d7d5 c4d5 f6d5 e2e4 d5c3 b2c3     # Grunfeld, exchange
+d2d4 g8f6 c2c4 c7c5 d4d5 e7e6                              # Benoni
+d2d4 f7f5 g2g3 g8f6 f1g2                                   # Dutch
+d2d4 d7d5 g1f3 g8f6 c1f4                                   # London
+
+# Flank openings
+c2c4 e7e5 b1c3 g8f6 g1f3 b8c6                              # English, four knights
+c2c4 c7c5 g1f3 g8f6                                        # English, symmetrical
+g1f3 d7d5 g2g3 g8f6 f1g2                                   # Reti
+g1f3 g8f6 c2c4 g7g6                                        # English / King's Indian

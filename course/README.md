@@ -46,6 +46,7 @@ order, but the roadmap order builds up best.
 | 2. Memory and performance | [track02.md](track02.md) | ✅ |
 | 4. Threads: engine client | [track04.md](track04.md) | ✅ |
 | 5. Async and coroutines | [track05.md](track05.md) | ✅ |
+| 6. Linux systems: chess_analyzerd (Linux only) | [track06.md](track06.md) | ✅ |
 | 7. Architecture: Qt app (GameController, state machine, clocks, undo/redo) | [track07.md](track07.md) | ✅ |
 | 12. Persistence and API design | [track12.md](track12.md) | ✅ part 1 (ops not yet) |
 

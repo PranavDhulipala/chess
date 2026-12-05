@@ -1,0 +1,52 @@
+# chess_analyzerd: ChessCpp analysis daemon. Installed to /usr/lib/systemd/system.
+# Override settings with `systemctl edit chess-analyzerd` (never edit this file:
+# the package owns it). Options go in /etc/default/chess-analyzerd, e.g.
+#   CHESS_ANALYZERD_ARGS=--engine /usr/games/stockfish --movetime 500
+[Unit]
+Description=ChessCpp analysis daemon
+# Socket activation: systemd owns the listening socket (chess-analyzerd.socket)
+# and starts us on the first connection.
+Requires=chess-analyzerd.socket
+After=chess-analyzerd.socket
+
+[Service]
+# We send READY=1 on $NOTIFY_SOCKET once we serve.
+Type=notify
+Environment=CHESS_ANALYZERD_ARGS=--engine /usr/games/stockfish
+EnvironmentFile=-/etc/default/chess-analyzerd
+ExecStart=@CHESSCPP_UNIT_SBINDIR@/chess_analyzerd $CHESS_ANALYZERD_ARGS
+ExecReload=/bin/kill -HUP $MAINPID
+# Graceful stop: SIGTERM, then we drain for up to 5 s; SIGKILL after 15 s.
+KillSignal=SIGTERM
+TimeoutStopSec=15
+# Restart policy: on crashes and non-zero exits, not on a clean stop.
+Restart=on-failure
+RestartSec=2
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+# Resource limits (cgroups v2 and rlimits).
+LimitNOFILE=8192
+LimitCORE=infinity
+MemoryMax=512M
+TasksMax=64
+CPUQuota=200%
+
+# Least privilege: a throw-away user, read-only system, no home, no devices.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
