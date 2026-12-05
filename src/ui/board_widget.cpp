@@ -5,6 +5,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QVariantAnimation>
 
 #include <algorithm>
 
@@ -12,8 +13,6 @@ using namespace chess;
 
 namespace {
 
-const QColor LightSquare(240, 217, 181);
-const QColor DarkSquare(181, 136, 99);
 const QColor LastMoveTint(205, 210, 106, 150);
 const QColor SelectedTint(20, 85, 30, 110);
 const QColor HintTint(80, 140, 255, 120);
@@ -48,9 +47,38 @@ BoardWidget::BoardWidget(QWidget* parent) : QWidget(parent) {
     QSizePolicy sp(QSizePolicy::Expanding, QSizePolicy::Expanding);
     sp.setHeightForWidth(true);
     setSizePolicy(sp);
+    animation_ = new QVariantAnimation(this);
+    animation_->setStartValue(0.0);
+    animation_->setEndValue(1.0);
+    animation_->setDuration(180);
+    animation_->setEasingCurve(QEasingCurve::OutCubic);
+    connect(animation_, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
+        anim_t_ = v.toReal();
+        update();
+    });
+    connect(animation_, &QVariantAnimation::finished, this, [this] {
+        animated_.reset();
+        anim_t_ = 1.0;
+        update();
+    });
+}
+
+void BoardWidget::setTheme(const ui::BoardTheme& theme) {
+    theme_ = theme;
+    update();
+}
+
+void BoardWidget::animateMove(const Move& m) {
+    animation_->stop();
+    animated_ = m;
+    anim_t_ = 0.0;
+    animation_->start();
 }
 
 void BoardWidget::setPosition(const Position& pos) {
+    if (position_ && position_->fen() == pos.fen()) return;  // a refresh, not a new position: keep animation and selection
+    animation_->stop();
+    animated_.reset();
     position_ = pos;
     for (Square s = 0; s < 64; ++s) pieces_[static_cast<std::size_t>(s)] = pos.at(s);
     legal_ = pos.legal_moves();
@@ -60,6 +88,8 @@ void BoardWidget::setPosition(const Position& pos) {
 }
 
 void BoardWidget::setPieces(const std::array<Piece, 64>& pieces) {
+    animation_->stop();
+    animated_.reset();
     position_.reset();
     legal_.clear();
     pieces_ = pieces;
@@ -129,6 +159,10 @@ void BoardWidget::drawPiece(QPainter& p, Piece piece, const QRectF& r) const {
     const QRectF bounds = path.boundingRect();
     path.translate(r.center() - bounds.center());
     const bool white = piece.color == Color::White;
+    // A soft shadow lifts the piece off the board.
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 45));
+    p.drawPath(path.translated(r.width() * 0.02, r.height() * 0.035));
     p.setPen(QPen(white ? QColor(30, 30, 30) : QColor(240, 240, 240, 90), std::max(1.0, r.height() * 0.025)));
     p.setBrush(white ? QColor(255, 255, 255) : QColor(25, 25, 25));
     p.drawPath(path);
@@ -145,7 +179,7 @@ void BoardWidget::paintEvent(QPaintEvent*) {
     for (Square s = 0; s < 64; ++s) {
         const QRectF r = squareRect(s);
         const bool light = (file_of(s) + rank_of(s)) % 2 == 1;
-        p.fillRect(r, light ? LightSquare : DarkSquare);
+        p.fillRect(r, light ? theme_.light : theme_.dark);
         if (last_move_ && (s == last_move_->from || s == last_move_->to)) p.fillRect(r, LastMoveTint);
         if (selected_ && s == *selected_) p.fillRect(r, SelectedTint);
         if (std::ranges::find(hints_, s) != hints_.end()) p.fillRect(r, HintTint);
@@ -165,18 +199,24 @@ void BoardWidget::paintEvent(QPaintEvent*) {
     for (int i = 0; i < 8; ++i) {
         const Square file_sq = make_square(flipped_ ? 7 - i : i, flipped_ ? 7 : 0);
         const QRectF fr = squareRect(file_sq).adjusted(2, 0, -3, -1);
-        p.setPen((file_of(file_sq) + rank_of(file_sq)) % 2 ? DarkSquare : LightSquare);
+        p.setPen((file_of(file_sq) + rank_of(file_sq)) % 2 ? theme_.dark : theme_.light);
         p.drawText(fr, Qt::AlignRight | Qt::AlignBottom, QString(QChar('a' + file_of(file_sq))));
         const Square rank_sq = make_square(flipped_ ? 7 : 0, flipped_ ? i : 7 - i);
         const QRectF rr = squareRect(rank_sq).adjusted(3, 1, 0, 0);
-        p.setPen((file_of(rank_sq) + rank_of(rank_sq)) % 2 ? DarkSquare : LightSquare);
+        p.setPen((file_of(rank_sq) + rank_of(rank_sq)) % 2 ? theme_.dark : theme_.light);
         p.drawText(rr, Qt::AlignLeft | Qt::AlignTop, QString::number(rank_of(rank_sq) + 1));
     }
 
     // Pieces (the dragged one is drawn last, under the cursor).
     for (Square s = 0; s < 64; ++s) {
         if (dragging_ && drag_from_ && s == *drag_from_) continue;
+        if (animated_ && s == animated_->to) continue;
         drawPiece(p, pieces_[static_cast<std::size_t>(s)], squareRect(s));
+    }
+    if (animated_) {  // the moving piece, between its two squares
+        const QRectF a = squareRect(animated_->from), b = squareRect(animated_->to);
+        const QPointF at = a.topLeft() + (b.topLeft() - a.topLeft()) * anim_t_;
+        drawPiece(p, pieces_[static_cast<std::size_t>(animated_->to)], QRectF(at, a.size()));
     }
 
     // Dots on the squares the selected piece can move to.

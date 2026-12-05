@@ -1,40 +1,49 @@
 ﻿#pragma once
 // The main window: board and evaluation bar on the left, three tabs on the
-// right: Play (against Stockfish, with a coach), Lessons, and Position editor.
+// right: Play (against Stockfish, with a coach and clocks), Lessons, and
+// Position editor.
 //
-// Threading rule: engine callbacks arrive on engine threads. They never touch
-// widgets; they post() a lambda to the UI thread, which checks a "generation"
-// number so results for a game that was abandoned meanwhile are ignored.
+// The window holds no game rules. It *binds* to two Qt-free controllers:
+//   GameController   (src/app) - the game, its state machine, clocks, undo/redo
+//   LessonController (src/app) - the lessons
+// Commands go down (button -> controller->play()), notifications come up
+// through the GameListener / LessonListener interfaces, always on the UI
+// thread: engine threads reach the controllers only through QtExecutor,
+// which queues to this window's thread. No engine thread ever touches a widget.
 
 #include <QMainWindow>
 
 #include <array>
 #include <chrono>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
-#include "app/coach.hpp"
+#include "app/clock.hpp"
+#include "app/game_controller.hpp"
 #include "app/lesson.hpp"
-#include "core/game.hpp"
+#include "app/lesson_controller.hpp"
+#include "app/settings.hpp"
 #include "engine/engine.hpp"
+#include "ui/qt_executor.hpp"
+#include "ui/qt_settings_store.hpp"
 
+class QAction;
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QListView;
 class QPushButton;
 class QStackedWidget;
 class QTabWidget;
-class QTableWidget;
+class QTimer;
 class QTreeWidget;
 class BoardWidget;
 class EvalBar;
+class MoveListModel;
 
 struct Engines {
     std::unique_ptr<chess::IEngine> player;   // plays against you, at the chosen level
@@ -42,15 +51,24 @@ struct Engines {
     std::unique_ptr<chess::IEngine> analyst;  // ranks all moves (MultiPV)
 };
 
-class MainWindow : public QMainWindow {
+// What --screenshot asks the window to do before saving a picture of itself.
+struct Script {
+    QStringList moves;     // UCI, played as your moves
+    int tab = -1;
+    int lesson = -1;
+    bool rank = false;
+    int clock = -1;        // index into chess::time_control_options()
+    QString theme;
+    QString screenshot;
+};
+
+class MainWindow : public QMainWindow, private chess::GameListener, private chess::LessonListener {
     Q_OBJECT
 public:
     MainWindow(Engines engines, std::vector<chess::Lesson> lessons, QWidget* parent = nullptr);
     ~MainWindow() override;
 
-    // Smoke-test hook (used by --screenshot): plays `moves` (UCI) as your moves,
-    // optionally opens a tab or a lesson, then saves a picture of the window and quits.
-    void runScript(QStringList moves, int tab, int lesson, bool rank, QString screenshot);
+    void runScript(Script script);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;  // clears hover hints when leaving the ranking
@@ -58,7 +76,20 @@ protected:
 private:
     enum class Mode { Play, Lessons, Editor };
 
+    // --- GameListener (UI thread only)
+    void state_changed(chess::GameState from, chess::GameState to) override;
+    void position_changed() override;
+    void analysis_ready(const std::string& fen) override;
+    void feedback_ready(std::size_t ply) override;
+    void hint_ready(const chess::Hint& h) override;
+    void draw_answered(bool accepted) override;
+    void engine_error(const std::string& what) override;
+    // --- LessonListener
+    void lesson_changed() override;
+    void lesson_completed(const chess::Lesson& l) override;
+
     // --- building the UI
+    void buildMenus();
     QWidget* buildPlayTab();
     QWidget* buildLessonsTab();
     QWidget* buildEditorTab();
@@ -69,23 +100,17 @@ private:
     void newGame();
     void startGame(const chess::Position& start, chess::Color me);
     void onBoardMove(chess::Move m);
-    void playUserMove(chess::Move m);
-    void requestEngineMove();
-    void applyEngineMove(const std::string& uci);
-    void takeBack();
-    void hint();
-    bool checkGameOver();
-    bool myTurn() const;
+    void togglePause();
     const chess::Position& shownPosition() const;
-    void goTo(int position_index);  // index into game_.positions(); the last one means "live"
+    void goTo(int position_index);  // index into game().positions(); the last one means "live"
     int shownIndex() const;
+    void applySettings();           // AppSettings -> controller settings, theme
+    void saveSettings();
 
     // --- coach and analysis
-    void requestAnalysis(const std::string& fen, std::chrono::milliseconds time = std::chrono::milliseconds(700));
-    void onAnalysis(const std::string& fen);
-    void updateFeedback();
     void rankMoves();
     void clearRanking();
+    void showFeedback(std::size_t ply);
 
     // --- position editor
     void openEditor();
@@ -97,77 +122,72 @@ private:
     // --- lessons
     void showLessonList();
     void startLesson(int index);
-    void lessonAutoPlay();
     void onLessonMove(chess::Move m);
     void lessonHint();
-    void lessonComplete();
     void lessonPlayOn();
 
     // --- refreshing widgets from state
     void refreshBoard();
-    void refreshMoveList();
     void refreshEval();
     void refreshControls();
-    void setStatus(const QString& text);
+    void refreshStatus();
+    void refreshClocks();
     void setCoach(const QString& html);
 
-    template <typename F>
-    void post(F f);  // run f on the UI thread (callable from any thread)
-
+    // Declaration order is destruction order in reverse: the executor and
+    // the controllers must outlive nothing that calls them. ~MainWindow
+    // stops the engines (joining their threads) before anything else goes.
     Engines engines_;
-    std::vector<chess::Lesson> lessons_;
+    QtSettingsStore store_;
+    chess::AppSettings settings_;
+    bool scripted_ = false;          // --screenshot: don't save settings
+    QtExecutor executor_{this};
+    chess::SteadyClock clock_source_;
+    std::unique_ptr<chess::GameController> game_;
+    std::unique_ptr<chess::LessonController> lesson_;
 
-    // Play state
-    struct PlyNote {
-        std::string san;
-        std::optional<chess::Feedback> feedback;  // set once both analyses are in (your moves only)
-        std::string best_san;
-    };
-    chess::Game game_;
-    std::vector<PlyNote> notes_;   // one per move in game_
-    chess::Color me_ = chess::Color::White;
-    bool over_ = false;
-    bool engine_thinking_ = false;
-    std::uint64_t generation_ = 0;  // bumped whenever pending engine moves become stale
-    int view_ = -1;                 // -1: live position; otherwise the position index being reviewed
-    int hint_step_ = 0;
+    // Presentation state (not game logic)
+    int view_ = -1;                  // -1: live position; otherwise the position index being reviewed
     bool flipped_ = false;
     std::vector<chess::Square> hints_;
-
-    // Analysis cache, keyed by FEN.
-    std::unordered_map<std::string, chess::SearchResult> analysis_;
-    std::unordered_set<std::string> analysis_requested_;
     std::string rank_fen_;
+    std::size_t shown_plies_ = 0;    // to animate only the move that was just added
+    std::size_t lesson_plies_ = 0;
 
     // Editor state
     std::array<chess::Piece, 64> editor_board_{};
     std::optional<chess::Piece> editor_tool_;  // nullopt: eraser
 
-    // Lesson state
-    struct LessonState {
-        int index = 0;
-        chess::Game game;
-        std::size_t step = 0;  // next move of the lesson line
-        bool done = false;
-        bool busy = false;
-        int hint = 0;
-    };
-    std::optional<LessonState> lesson_;
-    std::uint64_t lesson_generation_ = 0;
-
     // Widgets
     BoardWidget* board_ = nullptr;
     EvalBar* eval_bar_ = nullptr;
     QLabel* status_ = nullptr;
+    QLabel* clock_top_ = nullptr;
+    QLabel* clock_bottom_ = nullptr;
+    QTimer* clock_timer_ = nullptr;
     QTabWidget* tabs_ = nullptr;
+    // menus
+    QAction* act_undo_ = nullptr;
+    QAction* act_redo_ = nullptr;
+    QAction* act_hint_ = nullptr;
+    QAction* act_draw_ = nullptr;
+    QAction* act_resign_ = nullptr;
+    QAction* act_pause_ = nullptr;
+    std::vector<QAction*> theme_actions_;
     // play tab
     QComboBox* level_ = nullptr;
     QComboBox* color_ = nullptr;
+    QComboBox* time_control_ = nullptr;
     QCheckBox* coach_on_ = nullptr;
     QLabel* coach_ = nullptr;
-    QTableWidget* moves_ = nullptr;
+    MoveListModel* move_model_ = nullptr;
+    QListView* moves_ = nullptr;
     QPushButton* take_back_ = nullptr;
+    QPushButton* redo_ = nullptr;
     QPushButton* hint_ = nullptr;
+    QPushButton* draw_ = nullptr;
+    QPushButton* resign_ = nullptr;
+    QPushButton* pause_ = nullptr;
     QPushButton* rank_button_ = nullptr;
     QLabel* rank_info_ = nullptr;
     QTreeWidget* rank_ = nullptr;
