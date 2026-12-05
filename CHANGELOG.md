@@ -17,6 +17,12 @@ No version has been released yet: the first release gets everything below.
 ## [Unreleased]
 
 ### Added
+- Track 13, variants and practice: Chess960, King of the Hill, Three-check,
+  Atomic and Crazyhouse in `chess_core` (variant perft checked against
+  python-chess and Fairy-Stockfish); 28 practice scenarios
+  (`data/scenarios.json`), handicaps, game modes with time controls, a timed
+  puzzle run. `Position`, `UndoInfo` and `Game` gained members, which breaks
+  the `chess::core` ABI: the next release must be a minor bump.
 - Track 11, security: `chess_security` library (checked arithmetic, bounded
   parsing, nesting limits, `secure_zero`, secrets from the environment or a
   private file, never from the repository), threat model
