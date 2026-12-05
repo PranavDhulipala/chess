@@ -23,13 +23,21 @@
       "inherits": "linux-gcc",
       "binaryDir": "${sourceDir}/build/linux-gcc-debug",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "linux-gcc-cuda",
+      "displayName": "Linux: GCC 14, Ninja, Release, with the CUDA backend (needs nvcc; GPU architectures: native, else all-major)",
+      "inherits": "linux-gcc",
+      "binaryDir": "${sourceDir}/build/linux-gcc-cuda",
+      "cacheVariables": { "CHESSCPP_CUDA": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "release", "configurePreset": "vs2022", "configuration": "Release" },
     { "name": "debug", "configurePreset": "vs2022", "configuration": "Debug" },
     { "name": "linux-gcc", "configurePreset": "linux-gcc" },
-    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug" }
+    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug" },
+    { "name": "linux-gcc-cuda", "configurePreset": "linux-gcc-cuda" }
   ],
   "testPresets": [
     {
@@ -39,6 +47,7 @@
       "output": { "outputOnFailure": true }
     },
     { "name": "linux-gcc", "configurePreset": "linux-gcc", "output": { "outputOnFailure": true } },
-    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug", "output": { "outputOnFailure": true } }
+    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug", "output": { "outputOnFailure": true } },
+    { "name": "linux-gcc-cuda", "configurePreset": "linux-gcc-cuda", "output": { "outputOnFailure": true } }
   ]
 }
