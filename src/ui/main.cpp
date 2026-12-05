@@ -12,6 +12,7 @@
 
 #include "chesscpp/version.hpp"
 #include "engine/uci_engine.hpp"
+#include "search/own_engine.hpp"
 #include "security/crash_handler.hpp"
 #include "ui/lesson_loader.hpp"
 #include "ui/main_window.hpp"
@@ -57,8 +58,20 @@ int main(int argc, char* argv[]) {
         QtSettingsStore().set("engine/path", "");  // ask again next time
         return 1;
     };
-    auto player = start(1);
-    if (!player) return fail(player.error());
+    // The opponent: Stockfish, or our own engine (track 9) with
+    // "--opponent own" or CHESSCPP_OPPONENT=own. Both are just an IEngine.
+    const QStringList arguments = QApplication::arguments();
+    const auto opponentAt = arguments.indexOf("--opponent");
+    const QString opponent = opponentAt >= 0 && opponentAt + 1 < arguments.size() ? arguments[opponentAt + 1]
+                                                                                  : qEnvironmentVariable("CHESSCPP_OPPONENT");
+    std::unique_ptr<chess::IEngine> player;
+    if (opponent == "own") {
+        player = std::make_unique<chess::OwnEngine>();
+    } else {
+        auto stockfish = start(1);
+        if (!stockfish) return fail(stockfish.error());
+        player = std::move(*stockfish);
+    }
     auto coach = start(2);
     if (!coach) return fail(coach.error());
     auto analyst = start(2);
@@ -68,7 +81,7 @@ int main(int argc, char* argv[]) {
     auto lessons = loadLessons(":/data/lessons.json");
     if (!lessons) QMessageBox::warning(nullptr, "ChessCpp", QString::fromStdString(lessons.error()));
 
-    MainWindow window(Engines{std::move(*player), std::move(*coach), std::move(*analyst)},
+    MainWindow window(Engines{std::move(player), std::move(*coach), std::move(*analyst)},
                       lessons ? std::move(*lessons) : std::vector<chess::Lesson>{});
     window.show();
 
