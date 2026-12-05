@@ -54,7 +54,8 @@ if(CHESSCPP_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
 else()
     add_executable(lab_fuzz_framed_decoder ${_lab}/fuzz_framed_decoder.cpp ${_lab}/framed_decoder.cpp replay_main.cpp)
 endif()
-target_link_libraries(lab_fuzz_framed_decoder PRIVATE chess_warnings)
+# chess_security: the fix uses ByteReader.
+target_link_libraries(lab_fuzz_framed_decoder PRIVATE chess_security chess_warnings)
 
 # CHESSCPP_FUZZ is declared in cmake/ChessBuildOptions.cmake.
 if(CHESSCPP_FUZZ)

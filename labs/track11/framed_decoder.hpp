@@ -9,7 +9,7 @@
 //
 // The decoder trusts the length field more than it should. Fuzz it (see
 // course/track11.md, lab 1), find the crash, explain it, and fix it with
-// chess::security::ByteReader::length_prefixed.
+// chess::security::ByteReader.
 
 #include <array>
 #include <cstddef>

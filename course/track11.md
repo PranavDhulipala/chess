@@ -91,7 +91,10 @@ Do them in order. After each step, build and run `ctest -L track11`
 7. **TLS client context** (`src/security/tls_config.cpp`,
    `harden_client_context`; needs OpenSSL): TLS 1.2 minimum, AEAD ciphers
    only, no compression or renegotiation, load the trust anchors, turn on
-   `SSL_VERIFY_PEER`. Tests: `Tls.*`.
+   `SSL_VERIFY_PEER`. Tests: `Tls.*`. `chess_server` and `chess_client`
+   (track 8) build their contexts with these functions, so track 8's
+   `NetTls.SelfSignedCertificateIsRejected` and `NetTls.WrongHostNameIsRejected`
+   also fail until steps 7 and 8 are done.
 8. **Host name check** (`expect_peer_host`): IP literals against IP SANs,
    names via SNI + `SSL_set1_host` with no partial wildcards. The test
    `Tls.WrongHostNameIsRejected` fails until this is right, even
@@ -156,7 +159,9 @@ Release engineering (no exercise blocks: read, run, and explain):
    `lab_fuzz_framed_decoder` with the `linux-clang-fuzz` preset, run it on
    `labs/track11/corpus`, and let it find the crash. Read the ASan report:
    which line, read or write, how far past the buffer? Fix it with
-   `ByteReader::length_prefixed` and fuzz again for a minute.
+   `ByteReader` (`u16be`, `u8`, `bytes`) and fuzz again for a minute. The
+   preset needs clang 19. With clang 18, see `docs/labs/track11.md` for
+   the flags that work around its `std::expected` gap.
 2. **Watch the sandbox work.** Run the probe under the sandbox with
    `strace -f` and find the `socket()` call that the kernel killed
    (`SIGSYS`, `si_syscall`). Then switch the policy to
