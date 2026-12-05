@@ -55,7 +55,7 @@ void TranspositionTable::resize(std::size_t megabytes) {
 
 void TranspositionTable::clear() {
     for (std::size_t i = 0; i < bucket_count_; ++i) {
-        for (Slot& slot : buckets_[i].slots) {
+        for (Slot& slot : buckets_[i].entries) {
             slot.check.store(0, std::memory_order_relaxed);
             slot.data.store(0, std::memory_order_relaxed);
         }
@@ -65,7 +65,7 @@ void TranspositionTable::clear() {
 
 std::optional<TTEntry> TranspositionTable::probe(std::uint64_t key) const {
     // BEGIN SOLUTION(track9): Read each slot of the key's bucket (relaxed loads); accept one only if check ^ data == key; decode it.
-    for (const Slot& slot : bucket(key).slots) {
+    for (const Slot& slot : bucket(key).entries) {
         const std::uint64_t data = slot.data.load(std::memory_order_relaxed);
         const std::uint64_t check = slot.check.load(std::memory_order_relaxed);
         if (data != 0 && (check ^ data) == key)
@@ -83,7 +83,7 @@ void TranspositionTable::store(std::uint64_t key, Move move, int score, int dept
     Slot* target = nullptr;
     std::uint64_t old = 0;
     int worst = 1 << 30;
-    for (Slot& slot : b.slots) {
+    for (Slot& slot : b.entries) {
         const std::uint64_t data = slot.data.load(std::memory_order_relaxed);
         if (data == 0 || (slot.check.load(std::memory_order_relaxed) ^ data) == key) {
             target = &slot;  // empty, or this very position: always ours
@@ -115,7 +115,7 @@ int TranspositionTable::hashfull() const {
     int used = 0;
     const std::size_t sample = std::min<std::size_t>(250, bucket_count_);
     for (std::size_t i = 0; i < sample; ++i) {
-        for (const Slot& slot : buckets_[i].slots) {
+        for (const Slot& slot : buckets_[i].entries) {
             const std::uint64_t data = slot.data.load(std::memory_order_relaxed);
             if (data != 0 && age_of(data) == age_) ++used;
         }

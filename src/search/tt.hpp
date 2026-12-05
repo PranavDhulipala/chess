@@ -103,7 +103,7 @@ private:
         std::atomic<std::uint64_t> data{0};
     };
     struct alignas(64) Bucket {
-        Slot slots[SlotsPerBucket];
+        Slot entries[SlotsPerBucket];
     };
     static_assert(sizeof(Bucket) == 64, "one bucket = one cache line");
     static constexpr std::uint8_t AgeMask = 0x3F;  // 6 bits
