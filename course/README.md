@@ -43,6 +43,7 @@ order, but the roadmap order builds up best.
 |---|---|---|
 | 0. Rules core | (baseline, read the code) | ✅ |
 | 4. Threads: engine client | [track04.md](track04.md) | ✅ |
+| 6. Linux systems: chess_analyzerd (Linux only) | [track06.md](track06.md) | ✅ |
 | 7. Qt app | [track07.md](track07.md) | ✅ first version |
 
 The rest follow [ROADMAP.md](../ROADMAP.md) and are added track by track.
