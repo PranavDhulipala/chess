@@ -15,8 +15,10 @@
 // moves/s stops growing and p99 shoots up.
 //
 // Users are created on the fly (load<run>_<n>w / ...b); the server's
-// password hashing is deliberately slow, so start the server with a low
-// --pbkdf2-iterations for load tests (it only affects login).
+// password hashing is deliberately slow, and each connection is rate limited
+// (--rate-per-second, default 50), so start the server with a low
+// --pbkdf2-iterations and a high --rate-per-second for load tests
+// (a capacity test should not measure the rate limiter).
 
 #include <algorithm>
 #include <atomic>
@@ -124,8 +126,9 @@ void run_slot(const LoadOptions& o, const std::string& run, int slot, Clock::tim
         }
         const GameNo id = ws->game_id;
         std::string fen = ws->fen;
-        bool over = false;
-        for (int ply = 0; ply < o.moves && !over && Clock::now() < deadline; ++ply) {
+        bool over = false;    // the game ended on the board
+        bool failed = false;  // a request failed: resign this game, start the next
+        for (int ply = 0; ply < o.moves && !over && !failed && Clock::now() < deadline; ++ply) {
             ChessClient& mover = ply % 2 == 0 ? w : b;
             ChessClient& other = ply % 2 == 0 ? b : w;
             const auto pos = Position::from_fen(fen);
@@ -139,7 +142,7 @@ void run_slot(const LoadOptions& o, const std::string& run, int slot, Clock::tim
             const auto t1 = Clock::now();
             if (!ok) {
                 totals.error("move: " + describe(ok.error()));
-                over = true;
+                failed = true;
                 break;
             }
             move_ms.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
@@ -148,7 +151,7 @@ void run_slot(const LoadOptions& o, const std::string& run, int slot, Clock::tim
             (void)mover.wait_for<MovePlayed>(std::chrono::seconds(10));  // our own echo
             if (!pushed) {
                 totals.error("no MovePlayed for the opponent");
-                over = true;
+                failed = true;
                 break;
             }
             push_ms.push_back(std::chrono::duration<double, std::milli>(t2 - t0).count());
@@ -157,7 +160,7 @@ void run_slot(const LoadOptions& o, const std::string& run, int slot, Clock::tim
             over = pushed->result != "*";
             if (o.think_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(o.think_ms));
         }
-        if (!over) {
+        if (!over) {  // also after an error: otherwise both sides wait for a GameOver that never comes
             if (auto r = w.resign(id); !r && r.error().code != ErrorCode::GameIsOver) totals.error("resign: " + describe(r.error()));
         }
         (void)w.wait_for<GameOver>(std::chrono::seconds(10));
