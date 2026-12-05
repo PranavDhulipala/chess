@@ -5,6 +5,18 @@ without breaking the code that uses them. The storage layer (`src/storage/`,
 track 12) is the worked example; the same rules apply to `chess_core` and,
 later, the engine plugin interface.
 
+Track 12 part 2 applies them to the other two stable interfaces, in
+[`docs/api/`](api/):
+
+- [The public API of `chess_core`](api/chess_core.md): what is stable, what
+  is internal, and the tests that enforce it (header self-sufficiency, a
+  committed list of exported symbols).
+- [Versioning, compatibility and deprecation](api/versioning.md): semver for
+  `chess_core`, the plugin ABI (now 1.1) and the protocol; API vs ABI; the
+  deprecation process; checking ABI compatibility with `tools/abi_check.sh`.
+- Decision records: [ADR-0001](api/ADR-0001-c-abi-for-plugins.md) to
+  [ADR-0005](api/ADR-0005-protocol-evolution-by-negotiated-version.md).
+
 ## 1. What is public
 
 A library has a small **public surface** and a larger private inside. Only the
@@ -102,9 +114,11 @@ change that is not additive (renaming a column, splitting a table) use
 
 **Structs.** Adding a field with a default initializer is source-compatible
 for designated and default initialisation. It is *not* ABI-compatible (the
-size changes), which matters only for plugins built separately: the plugin
-interface (track 9) therefore exposes abstract classes and factory functions,
-never structs by value across the boundary.
+size changes), which matters for anything built separately: a program linked
+against the shared `chess_core`, or a plugin. The plugin interface (track 6)
+therefore crosses the boundary in C, and grows only by appending fields that
+the host reads after checking `struct_size` (ABI 1.1; see
+[versioning.md](api/versioning.md#3-plugin-abi)).
 
 **Interfaces.** Adding a pure virtual function to `GameRepository` breaks
 every implementation (including test fakes such as `FlakyRepository`). Add it
@@ -125,6 +139,9 @@ Result<std::vector<GameRecord>> all_games();
   least one minor release.
 - Note it in the changelog under *Deprecated*; remove it only in a MAJOR.
 - Build with warnings as errors in CI, so our own code stops using it at once.
+
+The full process, and the worked example in `chess_core`
+(`to_game` → `game_from_pgn`), are in [versioning.md](api/versioning.md#5-deprecation-process).
 
 ## 6. Checklist for a public change
 
