@@ -285,7 +285,7 @@ nsys profile -o nnue --stats=true build/linux-gcc-cuda/benchmarks/nnue_bench \
 nsys-ui nnue.nsys-rep            # or read the --stats tables in the terminal
 
 # One kernel in depth: memory throughput, coalescing, occupancy, warp stalls
-ncu --set full -k evaluate_kernel -c 5 -o nnue_kernel build/linux-gcc-cuda/tests/nnue_tests \
+ncu --set full -k evaluate_kernel -c 5 -o nnue_kernel build/linux-gcc-cuda/src/nnue/nnue_tests \
     --gtest_filter='NnueCuda.MatchesScalarOnManyPositions'
 ncu-ui nnue_kernel.ncu-rep
 ```
