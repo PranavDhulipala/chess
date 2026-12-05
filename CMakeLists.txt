@@ -63,17 +63,33 @@ target_link_libraries(chess_perft PRIVATE chess_core)
 # ---------------------------------------------------------------------------
 enable_testing()
 
+# GoogleTest: from vcpkg (or any install) if available, otherwise downloaded at configure time.
+find_package(GTest CONFIG QUIET)
+if(NOT GTest_FOUND)
+    include(FetchContent)
+    FetchContent_Declare(googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP ON)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+endif()
+include(GoogleTest)
+
+# chess_test(<name> <track label> <sources...>): a GoogleTest program whose
+# tests are registered one by one with CTest and labelled with their track.
 function(chess_test name track)
     add_executable(${name} ${ARGN})
     target_include_directories(${name} PRIVATE tests)
-    target_link_libraries(${name} PRIVATE chess_app)
-    add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES LABELS ${track} TIMEOUT 120)
+    target_link_libraries(${name} PRIVATE chess_app GTest::gtest_main)
+    set(_env "")
     if(CHESSCPP_STOCKFISH)
-        set_tests_properties(${name} PROPERTIES ENVIRONMENT "CHESSCPP_STOCKFISH=${CHESSCPP_STOCKFISH}")
+        set(_env "CHESSCPP_STOCKFISH=${CHESSCPP_STOCKFISH}")
     endif()
+    gtest_discover_tests(${name}
+        PROPERTIES LABELS ${track} ENVIRONMENT "${_env}"
+        DISCOVERY_TIMEOUT 60)
 endfunction()
-
 chess_test(chess_tests track0 tests/core_tests.cpp)
 chess_test(engine_tests track4 tests/engine_tests.cpp)
 chess_test(app_tests track7 tests/app_tests.cpp)

@@ -1,0 +1,19 @@
+{
+  "name": "chesscpp",
+  "version-string": "0.3.0",
+  "description": "Chess system and modern C++ systems curriculum",
+  "dependencies": [
+    "gtest",
+    "benchmark",
+    "asio",
+    "spdlog",
+    "nlohmann-json",
+    "sqlite3",
+    "openssl",
+    "protobuf",
+    "grpc",
+    "libpqxx",
+    { "name": "prometheus-cpp", "default-features": false, "features": [ "pull" ] },
+    "opentelemetry-cpp"
+  ]
+}
