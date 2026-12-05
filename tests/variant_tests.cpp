@@ -341,8 +341,11 @@ TEST(Crazyhouse, CapturesFillThePocketAndPiecesCanBeDropped) {
 
 TEST(Crazyhouse, NoPawnDropsOnTheBackRanksAndPromotedPiecesReturnAsPawns) {
     const Position pos = load("4k3/8/8/8/8/8/8/4K3[P] w - - 0 1", Variant::Crazyhouse);
-    for (const Move& m : pos.legal_moves())
-        if (m.is_drop()) EXPECT_TRUE(rank_of(m.to) != 0 && rank_of(m.to) != 7) << to_uci(m);
+    for (const Move& m : pos.legal_moves()) {
+        if (m.is_drop()) {
+            EXPECT_TRUE(rank_of(m.to) != 0 && rank_of(m.to) != 7) << to_uci(m);
+        }
+    }
     // The queen on b7 was a pawn: taking it gives Black a pawn, not a queen.
     Position promo = load("4k3/1Q~6/2b5/8/8/8/8/4K3 b - - 0 1", Variant::Crazyhouse);
     promo.make_move(uci(promo, "c6b7"));
