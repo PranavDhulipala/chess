@@ -11,6 +11,7 @@
 // read_line() return std::nullopt. Everything else is single-threaded.
 
 #include <chrono>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <memory>
@@ -21,11 +22,27 @@
 
 namespace chess {
 
+// Extra control over how the child starts (track 11: sandboxing).
+struct SpawnOptions {
+    // POSIX only. Runs in the child after fork() and before exec(), e.g. to
+    // drop privileges and install a seccomp filter (security::Sandbox). It
+    // must be async-signal-safe: system calls only, no malloc, no locks.
+    // Return 0 to go on, or an errno value to abort: spawn() then fails.
+    int (*before_exec)(const void* context) = nullptr;
+    const void* context = nullptr;
+};
+
 class ChildProcess {
 public:
     // Starts `exe` with `args`. stderr is merged into stdout.
     static std::expected<ChildProcess, std::string> spawn(const std::filesystem::path& exe,
-                                                          const std::vector<std::string>& args = {});
+                                                          const std::vector<std::string>& args = {},
+                                                          const SpawnOptions& options = {});
+
+    // The longest line read_line() returns; longer lines are cut here (the
+    // rest of the line is dropped). A child that never sends '\n' cannot
+    // make us buffer without limit.
+    static constexpr std::size_t MaxLineLength = 64 * 1024;
 
     ChildProcess(ChildProcess&&) noexcept;
     ChildProcess& operator=(ChildProcess&&) noexcept;

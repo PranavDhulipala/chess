@@ -1,0 +1,18 @@
+# The build context is sent to the Docker daemon whole: keep it small and
+# keep secrets out of it (a COPY . . would bake them into a layer).
+.git
+.github
+.claude
+.vs
+.vscode
+build/
+out/
+run/
+**/*.user
+CMakeUserPresets.json
+*.dmp
+crash-*.txt
+.env
+*.pem
+*.key
+secrets/

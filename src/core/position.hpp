@@ -72,6 +72,10 @@ public:
     // Same, and returns what undo_move needs to take it back (make/unmake).
     [[nodiscard]] UndoInfo do_move(const Move& m);
     void undo_move(const Move& m, const UndoInfo& undo);
+    // "Passes": the other side moves next, nothing on the board changes (null-move
+    // pruning in a search, track 9). Never call it while in check.
+    [[nodiscard]] UndoInfo do_null_move();
+    void undo_null_move(const UndoInfo& undo);
     // Returns a new position and leaves this one unchanged (copy/make).
     Position after(const Move& m) const;
 

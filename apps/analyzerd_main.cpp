@@ -30,6 +30,9 @@
 #include "daemon/supervisor.hpp"
 #include "daemon/systemd.hpp"
 #include "engine/uci_engine.hpp"
+#include "security/crash_handler.hpp"
+
+#include "chesscpp/version.hpp"
 
 #ifndef CHESSCPP_PLUGIN_SUBDIR
 #define CHESSCPP_PLUGIN_SUBDIR "lib/chesscpp/plugins"
@@ -58,6 +61,8 @@ const char* const Usage = R"(usage: chess_analyzerd [options]
   --core-dumps         allow core dumps (RLIMIT_CORE)
   --debug              log debug messages
   --supervise          run the daemon as a child and restart it when it dies
+  --sandbox-engine     run the engine with no capabilities, no_new_privs and a seccomp allowlist
+                       (CHESSCPP_CRASH_DIR=DIR in the environment: write crash reports there)
 )";
 
 struct Options {
@@ -74,6 +79,7 @@ struct Options {
     bool core_dumps = false;
     bool debug = false;
     bool supervise = false;
+    bool sandbox_engine = false;
     std::vector<std::string> args_without_supervise;
 };
 
@@ -115,6 +121,7 @@ Options parse(int argc, char** argv) {
         else if (a == "--core-dumps") o.core_dumps = true;
         else if (a == "--debug") o.debug = true;
         else if (a == "--supervise") o.supervise = true;
+        else if (a == "--sandbox-engine") o.sandbox_engine = true;
         else usage_error("unknown option " + std::string(a));
     }
     return o;
@@ -154,7 +161,9 @@ int run_daemon(const Options& o) {
 
     std::unique_ptr<IEngine> engine;
     if (!o.engine.empty()) {
-        auto uci = UciEngine::start({.exe = o.engine});
+        UciEngine::Options engine_options{.exe = o.engine};
+        if (o.sandbox_engine) engine_options.sandbox = security::SandboxPolicy{};
+        auto uci = UciEngine::start(engine_options);
         if (uci) {
             log_info("engine: {}", (*uci)->name());
             engine = std::move(*uci);
@@ -189,6 +198,7 @@ int run_daemon(const Options& o) {
 int main(int argc, char** argv) {
     const Options o = parse(argc, argv);
     log_init(detect_log_style(), o.debug ? LogLevel::Debug : LogLevel::Info);
+    security::install_crash_handler_from_env(version::full);  // opt-in (track 11)
     try {
         if (o.supervise) {
             UniqueFd signals = make_signalfd({SIGTERM, SIGINT, SIGHUP});

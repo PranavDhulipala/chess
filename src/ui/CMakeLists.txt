@@ -24,7 +24,7 @@ qt_add_resources(chesscpp "data"
     BASE "${PROJECT_SOURCE_DIR}"
     FILES "${PROJECT_SOURCE_DIR}/data/lessons.json"
 )
-target_link_libraries(chesscpp PRIVATE chess_ui)
+target_link_libraries(chesscpp PRIVATE chess_ui chess_own_engine)  # own engine: --opponent own
 set_target_properties(chesscpp PROPERTIES
     WIN32_EXECUTABLE ON      # no console window on Windows
     OUTPUT_NAME "ChessCpp"

@@ -9,11 +9,14 @@
 #include <nlohmann/json.hpp>
 
 #include "net/codec.hpp"
+#include "security/bounded.hpp"
 
 namespace chess::net {
 
 namespace {
 using nlohmann::json;
+
+constexpr int MaxJsonDepth = 8;
 
 template <typename T>
 bool from_json_field(const json& j, T& out) {
@@ -94,6 +97,9 @@ std::string encode_json(const Envelope& envelope, std::uint32_t version) {
 }
 
 std::expected<Envelope, std::string> decode_json(std::string_view text, std::uint32_t max_version) {
+    // Track 11: our messages are flat objects. Refuse deep nesting before the
+    // parser builds (and later recursively destroys) a tree of it.
+    if (!security::json_nesting_depth(text, MaxJsonDepth)) return std::unexpected("JSON nested too deeply");
     json j = json::parse(text, nullptr, /*allow_exceptions=*/false);
     if (j.is_discarded()) return std::unexpected("not valid JSON");
     if (!j.is_object()) return std::unexpected("not a JSON object");

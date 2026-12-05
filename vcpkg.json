@@ -1,7 +1,8 @@
 {
   "name": "chesscpp",
-  "version-string": "0.3.0",
+  "version": "0.2.0",
   "description": "Chess system and modern C++ systems curriculum",
+  "builtin-baseline": "917aa2532a5b0cbdd369000f884c62a74c41b683",
   "dependencies": [
     "gtest",
     "benchmark",

@@ -1,5 +1,5 @@
 ﻿cmake_minimum_required(VERSION 3.24)
-project(ChessCpp VERSION 0.2 LANGUAGES CXX)
+project(ChessCpp VERSION 0.2.0 LANGUAGES CXX)
 
 # Modern C++: C++23, no compiler-specific extensions.
 set(CMAKE_CXX_STANDARD 23)
@@ -12,7 +12,8 @@ set(CHESSCPP_STOCKFISH "" CACHE FILEPATH
 option(CHESSCPP_SHARED "Build chess_core as a shared library (DLL / .so) instead of a static one" OFF)
 option(CHESSCPP_BUILD_LABS "Build the standalone labs in labs/ (track 3: ODR and ABI demos)" OFF)
 
-# Track 3: sanitizers, coverage, clang-tidy. Before any target is created.
+# Track 3: sanitizers, coverage, clang-tidy, fuzzing; track 11: hardening and
+# reproducible builds. Before any target is created.
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(ChessBuildOptions)
 include(GNUInstallDirs)
@@ -21,6 +22,19 @@ if(CHESSCPP_SHARED)
     # Windows finds DLLs next to the .exe (there is no rpath), so put every
     # program and DLL in one folder; otherwise the tests could not start.
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
+
+# Track 10: link-time optimization for every target (Release builds benefit most).
+option(CHESSCPP_LTO "Build with link-time optimization (IPO/LTCG)" OFF)
+if(CHESSCPP_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _ipo_ok OUTPUT _ipo_msg LANGUAGES CXX)
+    if(_ipo_ok)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+        message(STATUS "CHESSCPP_LTO: link-time optimization enabled")
+    else()
+        message(WARNING "CHESSCPP_LTO: not supported by this toolchain: ${_ipo_msg}")
+    endif()
 endif()
 
 # Warnings for our own targets (not for third-party code).
@@ -82,7 +96,9 @@ add_library(chess_engine
     src/engine/uci.cpp
     src/engine/uci_engine.cpp
 )
-target_link_libraries(chess_engine PUBLIC chess_core Threads::Threads)
+# chess_security (track 11, src/security) is a leaf like chess_core: input
+# limits for engine output and the optional sandbox for the engine process.
+target_link_libraries(chess_engine PUBLIC chess_core chess_security Threads::Threads)
 
 # chess_app: application logic without any UI (coach, game and lesson
 # controllers, clocks, undo/redo, settings). No Qt: tested with fake engines.
@@ -100,6 +116,10 @@ target_link_libraries(chess_app PUBLIC chess_engine)
 # chess_async (+ chess_asio_engine if Asio is installed): track 5.
 add_subdirectory(src/async)
 
+# Track 9: our own engine (chess_search, chess_own_engine) and matches (chess_match_lib).
+add_subdirectory(src/search)
+add_subdirectory(src/match)
+
 # Track 3: `cmake --install` support and the chessConfig.cmake package files.
 include(ChessInstall)
 
@@ -108,6 +128,12 @@ include(ChessInstall)
 # ---------------------------------------------------------------------------
 add_executable(chess_perft apps/perft_cli.cpp)
 target_link_libraries(chess_perft PRIVATE chess_core)
+
+# Track 9: our engine as a UCI program, and the match runner.
+add_executable(chesscpp_engine apps/chesscpp_engine.cpp)
+target_link_libraries(chesscpp_engine PRIVATE chess_search)
+add_executable(chess_match apps/chess_match.cpp)
+target_link_libraries(chess_match PRIVATE chess_match_lib chess_own_engine)
 
 # Labs: small programs with a bug on purpose, to catch with tools (docs/labs/).
 add_executable(lab_dangling_reference labs/track02/dangling_reference.cpp)
@@ -201,6 +227,27 @@ if(CHESSCPP_HAS_NET)
 endif()
 chess_test(language_tests track1 tests/language_tests.cpp tests/pgn_tests.cpp)
 chess_test(memory_tests track2 tests/memory_tests.cpp)
+chess_test(search_tests track9 tests/search_tests.cpp tests/match_tests.cpp)
+target_link_libraries(search_tests PRIVATE chess_own_engine chess_match_lib)
+target_compile_definitions(search_tests PRIVATE CHESSCPP_ENGINE_EXE="$<TARGET_FILE:chesscpp_engine>")
+add_dependencies(search_tests chesscpp_engine)
+
+# Track 10: the NNUE evaluator (chess_nnue, optional CUDA backend, nnue_tests)
+# and the Python bindings (module `chesscpp`, if pybind11 is found).
+add_subdirectory(src/nnue)
+add_subdirectory(src/python)
+
+# Track 11: security (chess_security, chess_tls, security_tests). Its fuzz
+# targets and the fuzzing lab are in fuzz/ (added below with track 3's).
+add_subdirectory(src/security)
+if(CHESSCPP_HAS_NET)
+    # The limits and TLS settings track 11 added to chess_server's stack.
+    target_sources(security_tests PRIVATE tests/net_limits_tests.cpp)
+    target_link_libraries(security_tests PRIVATE chess_net OpenSSL::SSL)
+    if(MSVC)
+        target_compile_options(security_tests PRIVATE /bigobj)
+    endif()
+endif()
 
 # Microbenchmarks (Google Benchmark, optional: skipped if it isn't installed).
 add_subdirectory(benchmarks)
@@ -269,6 +316,7 @@ if(CHESSCPP_BUILD_APP)
                         "Set CMAKE_PREFIX_PATH to your Qt install, or -DCHESSCPP_BUILD_APP=OFF.")
     else()
         add_subdirectory(src/ui)
+        target_link_libraries(chesscpp PRIVATE chess_version)  # track 11: version in crash reports
     endif()
 endif()
 
@@ -279,6 +327,11 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_subdirectory(src/daemon)
     include(cmake/packaging.cmake)
+    # Track 11: the daemon protocol fuzz target and its input-limit tests.
+    chess_fuzz_target(fuzz_daemon_protocol fuzz/fuzz_daemon_protocol.cpp fuzz/corpus/daemon_protocol chess_daemon)
+    target_sources(security_tests PRIVATE tests/daemon_limits_tests.cpp)
+    target_link_libraries(security_tests PRIVATE chess_daemon)
+    target_link_libraries(chess_analyzerd PRIVATE chess_version)  # the version goes into crash reports
 endif()
 
 # Track 12, API design: public API checks, deprecation, plugin ABI 1.1, tools/abi_check.sh.
