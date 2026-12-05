@@ -41,7 +41,7 @@ public:
         std::chrono::milliseconds search_margin{5'000};  // extra time allowed beyond movetime
         // Track 11: run the engine in a sandbox (Linux only: capabilities
         // dropped, no_new_privs, seccomp allowlist). Elsewhere start() fails.
-        std::optional<security::SandboxPolicy> sandbox;
+        std::optional<security::SandboxPolicy> sandbox{};
     };
 
     static std::expected<std::unique_ptr<UciEngine>, std::string> start(Options options);

@@ -110,7 +110,9 @@ TEST(Checked, MulMatchesWideArithmeticExhaustivelyForInt8) {
             const bool fits = wide >= -128 && wide <= 127;
             const auto r = checked_mul<std::int8_t>(static_cast<std::int8_t>(a), static_cast<std::int8_t>(b));
             ASSERT_EQ(r.has_value(), fits) << a << " * " << b;
-            if (fits) ASSERT_EQ(*r, wide);
+            if (fits) {
+                ASSERT_EQ(*r, wide);
+            }
             const int sum = a + b;
             ASSERT_EQ(checked_add<std::int8_t>(static_cast<std::int8_t>(a), static_cast<std::int8_t>(b)).has_value(),
                       sum >= -128 && sum <= 127);

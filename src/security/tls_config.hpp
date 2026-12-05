@@ -33,18 +33,18 @@ struct ssl_st;
 namespace chess::security {
 
 struct TlsClientOptions {
-    std::string ca_file;  // PEM bundle to trust; empty: the system's default store
-    std::string ca_pem;   // or the PEM text itself (tests, pinned private CAs)
+    std::string ca_file{};  // PEM bundle to trust; empty: the system's default store
+    std::string ca_pem{};   // or the PEM text itself (tests, pinned private CAs)
     bool allow_tls12 = true;  // false: TLS 1.3 only
 };
 
 struct TlsServerOptions {
-    std::string cert_file;  // PEM chain, leaf first
-    std::string key_file;   // PEM private key (mode 0600; see read_secret_file)
-    std::string cert_pem;   // or the PEM text itself
-    std::string key_pem;
-    std::string client_ca_file;  // non-empty: require client certificates signed by this CA (mTLS)
-    std::string client_ca_pem;
+    std::string cert_file{};  // PEM chain, leaf first
+    std::string key_file{};   // PEM private key (mode 0600; see read_secret_file)
+    std::string cert_pem{};   // or the PEM text itself
+    std::string key_pem{};
+    std::string client_ca_file{};  // non-empty: require client certificates signed by this CA (mTLS)
+    std::string client_ca_pem{};
     bool allow_tls12 = true;
 };
 
