@@ -1,5 +1,6 @@
-﻿// ChessCpp desktop app: finds Stockfish, starts three engine instances and
-// opens the main window.
+﻿// ChessCpp desktop app: finds Stockfish, starts its engine instances and
+// opens the main window. Without Stockfish the app still runs: our own
+// engine (track 9) is the opponent, the coach and the analyst.
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -35,6 +36,14 @@ QString findStockfish() {
     return {};
 }
 
+// Our engine standing in for Stockfish as coach or analyst: full strength,
+// PeSTO (in our matches the bundled network is weaker; see docs/labs/track09.md).
+std::unique_ptr<chess::IEngine> ownStandIn() {
+    chess::search::Options options;
+    options.threads = 2;
+    return std::make_unique<chess::OwnEngine>(options);
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -43,55 +52,62 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     QApplication::setApplicationName("ChessCpp");
 
-    QString exe = findStockfish();
-    if (exe.isEmpty()) {
-        QMessageBox::information(nullptr, "ChessCpp",
-                                 "Stockfish was not found.\n\nDownload it from https://stockfishchess.org "
-                                 "(or: sudo apt install stockfish), then pick the program in the next window.");
-        exe = QFileDialog::getOpenFileName(nullptr, "Where is Stockfish?");
-        if (exe.isEmpty()) return 1;
-    }
-
-    const auto start = [&](int threads) { return chess::UciEngine::start({.exe = exe.toStdString(), .threads = threads}); };
-    const auto fail = [](const std::string& why) {
-        QMessageBox::critical(nullptr, "ChessCpp", QString("Could not start Stockfish:\n%1").arg(QString::fromStdString(why)));
-        QtSettingsStore().set("engine/path", "");  // ask again next time
-        return 1;
-    };
-    // The opponent: Stockfish, or our own engine (track 9) with
-    // "--opponent own" or CHESSCPP_OPPONENT=own. Both are just an IEngine.
-    const QStringList arguments = QApplication::arguments();
-    const auto opponentAt = arguments.indexOf("--opponent");
-    const QString opponent = opponentAt >= 0 && opponentAt + 1 < arguments.size() ? arguments[opponentAt + 1]
-                                                                                  : qEnvironmentVariable("CHESSCPP_OPPONENT");
-    std::unique_ptr<chess::IEngine> player;
-    if (opponent == "own") {
-        player = std::make_unique<chess::OwnEngine>();
-    } else {
-        auto stockfish = start(1);
-        if (!stockfish) return fail(stockfish.error());
-        player = std::move(*stockfish);
-    }
-    auto coach = start(2);
-    if (!coach) return fail(coach.error());
-    auto analyst = start(2);
-    if (!analyst) return fail(analyst.error());
-    QtSettingsStore().set("engine/path", exe.toStdString());
-
-    auto lessons = loadLessons(":/data/lessons.json");
-    if (!lessons) QMessageBox::warning(nullptr, "ChessCpp", QString::fromStdString(lessons.error()));
-
-    MainWindow window(Engines{std::move(player), std::move(*coach), std::move(*analyst)},
-                      lessons ? std::move(*lessons) : std::vector<chess::Lesson>{});
-    window.show();
-
-    // Smoke test: ChessCpp --screenshot out.png [--moves e2e4,g1f3] [--rank] [--tab 1] [--lesson 3]
-    //                                          [--clock 3] [--theme Blue]
     const QStringList args = QApplication::arguments();
     const auto option = [&](const QString& name) {
         const auto i = args.indexOf(name);
         return i >= 0 && i + 1 < args.size() ? args[i + 1] : QString();
     };
+    const bool scripted = !option("--screenshot").isEmpty();
+    // --no-stockfish: behave as if Stockfish were not installed (to check the fallback).
+    QString exe = args.contains("--no-stockfish") ? QString() : findStockfish();
+    if (exe.isEmpty() && !scripted && !args.contains("--no-stockfish")) {
+        const auto answer = QMessageBox::question(
+            nullptr, "ChessCpp",
+            "Stockfish was not found.\n\nChessCpp can play with its own engine instead (it also coaches you, "
+            "a little less well). Or download Stockfish from https://stockfishchess.org (or: sudo apt install "
+            "stockfish) and pick the program now.\n\nPick the Stockfish program now?");
+        if (answer == QMessageBox::Yes) exe = QFileDialog::getOpenFileName(nullptr, "Where is Stockfish?");
+    }
+
+    Engines engines;
+    if (!exe.isEmpty()) {
+        const auto start = [&](int threads) { return chess::UciEngine::start({.exe = exe.toStdString(), .threads = threads}); };
+        auto player = start(1);
+        auto coach = player ? start(2) : std::move(player);
+        auto analyst = coach ? start(2) : std::move(coach);
+        if (player && coach && analyst) {
+            engines.player = std::move(*player);
+            engines.coach = std::move(*coach);
+            engines.analyst = std::move(*analyst);
+            QtSettingsStore().set("engine/path", exe.toStdString());
+        } else {
+            const std::string why = !player ? player.error() : !coach ? coach.error() : analyst.error();
+            QtSettingsStore().set("engine/path", "");  // ask again next time
+            if (!scripted)
+                QMessageBox::warning(nullptr, "ChessCpp",
+                                     QString("Could not start Stockfish:\n%1\n\nUsing ChessCpp's own engine instead.").arg(QString::fromStdString(why)));
+            engines = {};
+        }
+    }
+    if (!engines.coach) {  // no Stockfish: our engine everywhere
+        engines.coach = ownStandIn();
+        engines.analyst = ownStandIn();
+        engines.coach_name = "ChessCpp engine";
+    }
+
+    auto lessons = loadLessons(":/data/lessons.json");
+    if (!lessons) QMessageBox::warning(nullptr, "ChessCpp", QString::fromStdString(lessons.error()));
+
+    MainWindow window(std::move(engines), lessons ? std::move(*lessons) : std::vector<chess::Lesson>{});
+    window.show();
+
+    // The opponent: --opponent stockfish|own|online, or CHESSCPP_OPPONENT.
+    const QString opponent = !option("--opponent").isEmpty() ? option("--opponent") : qEnvironmentVariable("CHESSCPP_OPPONENT");
+
+    // Smoke test: ChessCpp --screenshot out.png [--moves e2e4,g1f3] [--rank] [--tab N] [--lesson N]
+    //   [--clock N] [--theme Blue] [--opponent own|stockfish|online] [--resign] [--open-game]
+    //   [--online host:port --online-user NAME [--online-password PW] [--online-challenge NAME|*]]
+    // Tabs: 0 Play, 1 Lessons, 2 Position editor, 3 Games (if the game database is available).
     if (const QString shot = option("--screenshot"); !shot.isEmpty()) {
         const QString moves = option("--moves");
         const auto number = [&](const QString& name) { return option(name).isEmpty() ? -1 : option(name).toInt(); };
@@ -101,7 +117,16 @@ int main(int argc, char* argv[]) {
                           .rank = args.contains("--rank"),
                           .clock = number("--clock"),
                           .theme = option("--theme"),
+                          .opponent = opponent,
+                          .resign = args.contains("--resign"),
+                          .open_game = args.contains("--open-game"),
+                          .online_server = option("--online"),
+                          .online_user = option("--online-user"),
+                          .online_password = option("--online-password"),
+                          .online_challenge = option("--online-challenge"),
                           .screenshot = shot});
+    } else if (!opponent.isEmpty()) {
+        window.setOpponent(opponent);
     }
     return QApplication::exec();
 }

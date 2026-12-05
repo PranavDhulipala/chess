@@ -17,7 +17,8 @@
 // Every pruning/ordering feature can be switched off (Features), so each one
 // can be measured: nodes to reach a depth, and Elo in a match (chess_match).
 //
-// Dependencies: core only. Evaluation comes in through `Evaluator`.
+// Dependencies: core only. Evaluation comes in through `Evaluator` (PeSTO,
+// or NNUE through nnue_evaluator.hpp).
 
 #include <atomic>
 #include <chrono>
@@ -94,6 +95,9 @@ public:
     void set_threads(int threads);
     void set_hash_mb(std::size_t megabytes);
     void set_features(const Features& features) { options_.features = features; }
+    // nullptr: PeSTO. Workers lose their killers and history (as after new_game()).
+    void set_evaluator(std::unique_ptr<Evaluator> evaluator);
+    const Evaluator& evaluator() const { return *evaluator_; }
     const Options& options() const { return options_; }
 
     // Forget everything learned (UCI "ucinewgame"): the table, killers, history.

@@ -7,7 +7,8 @@
 
 namespace chess {
 
-OwnEngine::OwnEngine(search::Options options) : search_(options), worker_([this] { worker_loop(); }) {}
+OwnEngine::OwnEngine(search::Options options, std::unique_ptr<search::Evaluator> evaluator)
+    : search_(options, std::move(evaluator)), worker_([this] { worker_loop(); }) {}
 
 OwnEngine::~OwnEngine() {
     requests_.close();

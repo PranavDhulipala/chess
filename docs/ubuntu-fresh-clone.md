@@ -1,0 +1,143 @@
+# From a fresh clone on Ubuntu 24.04
+
+Everything you need to build, test and run ChessCpp on a fresh Ubuntu 24.04
+machine (native or WSL), plus the checks that could not be run when the
+course was written. Every command below was checked against
+`CMakePresets.json`, `tools/setup-ubuntu.sh` and `pyproject.toml`.
+
+## 1. Packages
+
+`tools/setup-ubuntu.sh` installs the compilers, CMake, Qt 6, the libraries
+(GoogleTest, Google Benchmark, Asio, SQLite, nlohmann-json, OpenSSL, libpqxx,
+Protobuf/gRPC, libsystemd) and Stockfish, and makes GCC 14 the default. It
+uses `sudo apt-get`, so it asks for your password:
+
+```bash
+git clone <your ChessCpp remote or path> ChessCpp
+cd ChessCpp
+bash tools/setup-ubuntu.sh
+```
+
+Track 11 (security and release engineering) recommends a few more packages:
+
+```bash
+sudo apt-get install -y clang-19 diffoscope docker.io docker-compose-v2
+sudo apt-get install -y libseccomp-dev     # optional
+sudo usermod -aG docker "$USER"             # then log out and in again, to use docker without sudo
+```
+
+- `clang-19` is what the `linux-clang` and `linux-clang-fuzz` presets use
+  (`clang++-19`). Ubuntu's default clang 18 is not enough for them.
+- `diffoscope` gives a readable diff when `tools/check-reproducible.sh`
+  finds two builds that differ.
+- `docker.io` and `docker-compose-v2` build and run the images in `docker/`
+  with `compose.yaml`.
+- `libseccomp-dev` is optional.
+
+**Optional: the CUDA toolkit** (track 10, an NVIDIA GPU with its driver).
+Install NVIDIA's CUDA toolkit for Ubuntu 24.04 (from NVIDIA's apt
+repository, or `sudo apt-get install nvidia-cuda-toolkit`) so that `nvcc`
+is on `PATH`. Without it the default build skips the CUDA backend
+(`CHESSCPP_CUDA=AUTO`). The `linux-gcc-cuda` preset sets it to `ON` and
+fails if `nvcc` is missing.
+
+## 2. Build and test
+
+Build inside the Linux filesystem (`~/...`), not under `/mnt/c`: it is many
+times faster on WSL.
+
+```bash
+export CHESSCPP_STOCKFISH=/usr/games/stockfish   # the Stockfish tests use it; set it before configuring
+cmake --preset linux-gcc
+cmake --build --preset linux-gcc -j
+ctest --preset linux-gcc
+```
+
+Every test should pass. Some skip with a message when an optional part is
+missing, for example the PostgreSQL tests without `CHESSCPP_PG_URL`, or the
+CUDA tests without a GPU.
+
+- One track: `ctest --preset linux-gcc -L track9`.
+- With CUDA: `cmake --preset linux-gcc-cuda && cmake --build --preset linux-gcc-cuda -j && ctest --preset linux-gcc-cuda`.
+- Other presets: `linux-gcc-debug`, `linux-gcc-asan`, `linux-gcc-tsan`,
+  `linux-gcc-coverage`, `linux-gcc-shared`, `linux-clang`,
+  `linux-clang-fuzz`, `linux-clang-tidy` (the clang ones need `clang-19`).
+
+## 3. Run the app
+
+```bash
+./build/linux-gcc/src/ui/ChessCpp
+```
+
+The app finds Stockfish through `CHESSCPP_STOCKFISH`, then `engine/` next
+to the program, then `PATH`, then `/usr/games/stockfish`. Without Stockfish
+it still runs: our own engine (track 9) plays and coaches. Choose the
+opponent under **Play against** (Stockfish or the ChessCpp engine). The
+**Engine** menu sets our engine's threads and turns NNUE on or off. The
+bundled network `data/nnue/chesscpp-768.nnue` is copied next to the app at
+build time.
+
+- **Games** tab: every finished game is saved in
+  `~/.local/share/ChessCpp/games.db`. You can replay games there and
+  import or export PGN.
+- **Play online…**: play on a `chess_server` (track 8). For example, run
+  `./build/linux-gcc/src/net/chess_server --port 7878`, then connect from
+  two copies of the app.
+
+Headless check (no display):
+
+```bash
+cd build/linux-gcc/src/ui
+QT_QPA_PLATFORM=offscreen ./ChessCpp --screenshot out.png --opponent own --moves e2e4,g1f3
+QT_QPA_PLATFORM=offscreen ./ChessCpp --screenshot games.png --tab 3     # the Games tab
+```
+
+## 4. Python (track 10C)
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install .                       # builds the chesscpp extension (scikit-build-core, pybind11)
+pip install pytest numpy
+python -c "import chesscpp; print(len(chesscpp.Position().legal_moves()))"
+pytest python/tests
+```
+
+To use the CMake build tree instead of a wheel: configure with
+`-DPython_EXECUTABLE=$PWD/.venv/bin/python` (after `pip install pybind11 numpy pytest`
+in the venv), then `PYTHONPATH=build/linux-gcc/python pytest python/tests`.
+
+## 5. Release-engineering tools (track 11)
+
+- `tools/check-hardening.sh --dir build/linux-gcc` checks the ELF binaries
+  for PIE, full RELRO, NX, stack canaries, FORTIFY and CET.
+- `tools/check-reproducible.sh` builds HEAD twice in two directories and
+  compares the `.deb` byte for byte (Linux; uses `diffoscope` if installed).
+- `tools/release.sh 0.3.0` is a dry run of a release (version bump, changelog,
+  tag). `--apply` commits and tags, but never pushes.
+
+## 6. Not verified yet: please check these first
+
+These parts were written and reviewed, but the reference machines could not
+run them. Check them first on a machine that can:
+
+1. **CUDA**: with `nvcc` and an NVIDIA GPU, run
+   `cmake --preset linux-gcc-cuda && cmake --build --preset linux-gcc-cuda -j`,
+   then `ctest --preset linux-gcc-cuda -L track10` (the `NnueCuda.*`
+   tests must run, not skip) and
+   `build/linux-gcc-cuda/benchmarks/nnue_bench --benchmark_filter='Batch|Cuda'`.
+2. **Python tests**: section 4. The reference WSL had no `python3-dev`.
+3. **Docker images**: `docker compose build` and then `docker compose up -d`.
+   The server listens on `http://127.0.0.1:7878/`. Also check
+   `docker compose ps` and the logs.
+4. **Live PostgreSQL**: start a throwaway server, for example
+   `docker run -d --name chess-pg -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=chesscpp_test -p 127.0.0.1:5432:5432 postgres:16`.
+   Then
+   `CHESSCPP_PG_URL=postgresql://postgres:pw@127.0.0.1/chesscpp_test ctest --preset linux-gcc -L track12`.
+   The PostgreSQL cases run instead of skipping. The backend is built
+   only if `libpqxx-dev` is installed. `compose.yaml` has no PostgreSQL
+   service yet.
+5. **clang-19 presets**: `linux-clang` and `linux-clang-fuzz`, once `clang-19`
+   is installed.
+6. **perf and rr on WSL**: the profiling and record/replay labs. WSL kernels
+   often lack the perf events they need, so check on native Linux if they fail.

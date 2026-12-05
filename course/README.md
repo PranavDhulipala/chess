@@ -57,6 +57,45 @@ order, but the roadmap order builds up best.
 
 The rest follow [ROADMAP.md](../ROADMAP.md) and are added track by track.
 
+## Putting it together
+
+When the tracks are done, they meet in the desktop app (`src/ui`, with the
+Qt-free logic in `src/app`):
+
+- **Choose the opponent** (track 7 + 9 + 10): under *Play against*, play
+  Stockfish or our own engine. The *Engine* menu sets our engine's threads
+  (Lazy SMP) and switches its evaluation between PeSTO and the NNUE
+  network. PeSTO is the default, because in our matches NNUE loses badly;
+  [docs/labs/track09.md](../docs/labs/track09.md), section 6, has the
+  numbers and the reason.
+- **Play online** (track 8): *Play online…* connects to a `chess_server`
+  (plain TCP or TLS with a CA file), creates an account or logs in, and
+  challenges a player or joins matchmaking. `OnlineGameController` runs the
+  client on its own thread and plays the remote side as an `IEngine`.
+- **Game database** (track 12): every finished game is saved in SQLite.
+  The *Games* tab replays stored games and imports or exports PGN, and the
+  coach caches its analysis in the same file.
+- **Graceful degradation**: without Stockfish, our engine plays and coaches.
+  Without SQLite there is no Games tab, and without `chess_net` no online
+  play. The app still builds and runs.
+
+The screenshot check drives all of it:
+
+```text
+ChessCpp --screenshot out.png --opponent own --moves e2e4,g1f3
+ChessCpp --screenshot games.png --tab 3                     # the Games tab
+ChessCpp --screenshot replay.png --tab 3 --open-game        # replay the newest game
+ChessCpp --screenshot nosf.png --no-stockfish --moves e2e4  # fallback to our engine
+ChessCpp --screenshot online.png --online 127.0.0.1:7878 --online-user alice \
+         --online-password pw --online-challenge bob --moves e2e4
+```
+
+The tests for this part are `app_games_tests` and `app_online_tests`
+(label `track7`). To build and check everything on a fresh Ubuntu 24.04
+machine, follow [docs/ubuntu-fresh-clone.md](../docs/ubuntu-fresh-clone.md).
+It also lists the parts that no reference machine could run yet (CUDA,
+Docker, live PostgreSQL, clang-19).
+
 ## Test labels
 
 Each test target carries the track it belongs to, so you can run just one:

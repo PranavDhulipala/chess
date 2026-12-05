@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "app/game_controller.hpp"
+#include "app/switchable_engine.hpp"
 #include "app_test_support.hpp"
 #include "core/notation.hpp"
 
@@ -412,4 +413,79 @@ TEST(MatingMaterial, Basics) {
     EXPECT_FALSE(has_mating_material(*Position::from_fen("4k3/8/8/8/8/8/8/2B1K3 w - - 0 1"), Color::White));
     EXPECT_TRUE(has_mating_material(*Position::from_fen("4k3/4p3/8/8/8/8/8/2N1K3 w - - 0 1"), Color::White));
     EXPECT_TRUE(has_mating_material(*Position::from_fen("4k3/8/8/8/8/8/8/2BBK3 w - - 0 1"), Color::White));
+}
+
+// --- loading games: review (Games panel), resume and end (online play) ---------
+
+namespace {
+Game game_of(std::initializer_list<std::string_view> moves) {
+    Game g;
+    for (auto uci : moves) EXPECT_TRUE(g.play_uci(uci)) << uci;
+    return g;
+}
+}  // namespace
+
+TEST_F(Controller, ReviewLoadsAFinishedGameWithoutAskingTheEngine) {
+    const Game g = game_of({"f2f3", "e7e5", "g2g4", "d8h4"});  // fool's mate
+    gc.review(g, Color::White, {Outcome::Ongoing, Ending::None});
+    executor.drain();
+    EXPECT_TRUE(gc.reviewing());
+    EXPECT_EQ(gc.state(), GameState::GameOver);
+    EXPECT_EQ(gc.end().ending, Ending::Checkmate);  // found on the board
+    EXPECT_EQ(gc.game().moves().size(), 4u);
+    EXPECT_EQ(player.pending(), 0u);
+    EXPECT_FALSE(gc.can_undo()) << "loaded moves are not undoable commands";
+}
+
+TEST_F(Controller, ReviewKeepsTheStoredResultWhenTheBoardIsNotOver) {
+    gc.review(game_of({"e2e4", "e7e5"}), Color::Black, {Outcome::WhiteWins, Ending::Resignation});
+    EXPECT_EQ(gc.state(), GameState::GameOver);
+    EXPECT_EQ(gc.end().outcome, Outcome::WhiteWins);
+    gc.new_game(Position::start(), Color::White);
+    EXPECT_FALSE(gc.reviewing());
+}
+
+TEST_F(Controller, ResumeContinuesFromTheLoadedPosition) {
+    gc.resume_game(game_of({"e2e4"}), Color::White);  // Black (the engine) to move
+    EXPECT_EQ(gc.state(), GameState::EngineThinking);
+    ASSERT_EQ(player.pending(), 1u);
+    EXPECT_EQ(player.request().fen, gc.game().position().fen());
+    engine_replies("c7c5");
+    EXPECT_EQ(gc.state(), GameState::PlayerToMove);
+    EXPECT_TRUE(gc.play(m("g1f3")));
+}
+
+TEST_F(Controller, EndGameFromOutsideStopsTheEngineAndKeepsTheResult) {
+    gc.new_game(Position::start(), Color::White);
+    gc.play(m("e2e4"));
+    ASSERT_EQ(player.pending(), 1u);
+    gc.end_game({Outcome::WhiteWins, Ending::Resignation});
+    EXPECT_EQ(gc.state(), GameState::GameOver);
+    EXPECT_EQ(gc.end().ending, Ending::Resignation);
+    if (player.pending() > 0) engine_replies("e7e5");  // too late: dropped
+    EXPECT_EQ(gc.game().moves().size(), 1u);
+    gc.end_game({Outcome::Draw, Ending::DrawAgreed});  // already over: ignored
+    EXPECT_EQ(gc.end().outcome, Outcome::WhiteWins);
+}
+
+// --- SwitchableEngine: the GameController's one player engine, retargeted -------
+
+TEST(SwitchableEngine, ForwardsToItsTargetAndCancelsTheOldOne) {
+    ManualEngine a, b;
+    SwitchableEngine sw;
+    std::vector<std::string> results;
+    auto collect = [&](SearchOutcome o) { results.push_back(o ? o->bestmove : "error: " + o.error()); };
+    sw.search_async({.fen = Position::start().fen()}, collect);
+    ASSERT_EQ(results.size(), 1u);  // no target: an error at once
+    EXPECT_EQ(results[0], "error: no opponent engine");
+
+    sw.set_target(&a);
+    sw.search_async({.fen = Position::start().fen()}, collect);
+    EXPECT_EQ(a.pending(), 1u);
+    sw.set_target(&b);  // a's search is cancelled
+    EXPECT_EQ(a.pending(), 0u);
+    EXPECT_EQ(results.back(), "error: cancelled");
+    sw.search_async({.fen = Position::start().fen()}, collect);
+    b.reply("e2e4");
+    EXPECT_EQ(results.back(), "e2e4");
 }

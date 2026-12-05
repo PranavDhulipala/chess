@@ -167,3 +167,32 @@ TEST(Settings, BadValuesFallBackToDefaults) {
     EXPECT_EQ(s.time_control, 0);
     EXPECT_FALSE(time_control_options()[0].tc.enabled());
 }
+
+TEST(Settings, OpponentAndOnlineRoundTripButNeverThePassword) {
+    MapStore store;
+    AppSettings s;
+    s.opponent = "own";
+    s.own_threads = 4;
+    s.own_nnue = false;
+    s.online_host = "chess.example.com";
+    s.online_port = "7879";
+    s.online_tls = true;
+    s.online_ca = "C:/certs/ca.pem";
+    s.online_user = "alice";
+    s.save(store);
+    const AppSettings back = AppSettings::load(store);
+    EXPECT_EQ(back.opponent, "own");
+    EXPECT_EQ(back.own_threads, 4);
+    EXPECT_FALSE(back.own_nnue);
+    EXPECT_EQ(back.online_host, "chess.example.com");
+    EXPECT_EQ(back.online_port, "7879");
+    EXPECT_TRUE(back.online_tls);
+    EXPECT_EQ(back.online_ca, "C:/certs/ca.pem");
+    EXPECT_EQ(back.online_user, "alice");
+    for (const auto& [key, value] : store.values) EXPECT_EQ(key.find("password"), std::string::npos) << key;
+
+    store.values = {{"play/opponent", "deep blue"}, {"engine/own_threads", "1000"}};
+    const AppSettings bad = AppSettings::load(store);
+    EXPECT_EQ(bad.opponent, "stockfish");
+    EXPECT_EQ(bad.own_threads, 1);
+}

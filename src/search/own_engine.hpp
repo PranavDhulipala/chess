@@ -25,7 +25,8 @@ namespace chess {
 
 class OwnEngine final : public IEngine {
 public:
-    explicit OwnEngine(search::Options options = {});
+    // `evaluator`: nullptr is PeSTO; search::make_evaluator() builds NNUE.
+    explicit OwnEngine(search::Options options = {}, std::unique_ptr<search::Evaluator> evaluator = nullptr);
     ~OwnEngine() override;
     OwnEngine(const OwnEngine&) = delete;
     OwnEngine& operator=(const OwnEngine&) = delete;
@@ -38,6 +39,8 @@ public:
     // only between searches, as UCI's "ucinewgame").
     void new_game();
     std::string name() const { return "ChessCpp"; }
+    std::string_view evaluation() const { return search_.evaluator().name(); }
+    const search::Options& options() const { return search_.options(); }
 
 private:
     struct Pending {

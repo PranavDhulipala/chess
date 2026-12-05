@@ -1,7 +1,7 @@
 ﻿#pragma once
-// The main window: board and evaluation bar on the left, three tabs on the
-// right: Play (against Stockfish, with a coach and clocks), Lessons, and
-// Position editor.
+// The main window: board and evaluation bar on the left, tabs on the right:
+// Play (against Stockfish, our own engine or someone online, with a coach
+// and clocks), Lessons, Position editor, and Games (the game database).
 //
 // The window holds no game rules. It *binds* to two Qt-free controllers:
 //   GameController   (src/app) - the game, its state machine, clocks, undo/redo
@@ -10,6 +10,14 @@
 // through the GameListener / LessonListener interfaces, always on the UI
 // thread: engine threads reach the controllers only through QtExecutor,
 // which queues to this window's thread. No engine thread ever touches a widget.
+//
+// Putting it together (optional parts, each compiled in only if its library
+// was built):
+//   SwitchableEngine      the GameController's one opponent: Stockfish, our
+//                         engine (track 9, NNUE from track 10) or online
+//   OnlineGameController  (CHESSCPP_HAS_ONLINE, track 8) + OnlineDialog
+//   GamesController       (CHESSCPP_HAS_GAMES_DB, track 12) + GamesPanel,
+//                         GameAutosaver, and CachingEngine for the coach
 
 #include <QMainWindow>
 
@@ -25,9 +33,19 @@
 #include "app/lesson.hpp"
 #include "app/lesson_controller.hpp"
 #include "app/settings.hpp"
+#include "app/switchable_engine.hpp"
 #include "engine/engine.hpp"
+#include "search/own_engine.hpp"
 #include "ui/qt_executor.hpp"
 #include "ui/qt_settings_store.hpp"
+#ifdef CHESSCPP_HAS_GAMES_DB
+#include "app/games_controller.hpp"
+class GamesPanel;
+#endif
+#ifdef CHESSCPP_HAS_ONLINE
+#include "app/online_game_controller.hpp"
+class OnlineDialog;
+#endif
 
 class QAction;
 class QButtonGroup;
@@ -46,9 +64,10 @@ class EvalBar;
 class MoveListModel;
 
 struct Engines {
-    std::unique_ptr<chess::IEngine> player;   // plays against you, at the chosen level
+    std::unique_ptr<chess::IEngine> player;   // Stockfish against you, at the chosen level; null: no Stockfish
     std::unique_ptr<chess::IEngine> coach;    // analyses every position (full strength)
     std::unique_ptr<chess::IEngine> analyst;  // ranks all moves (MultiPV)
+    QString coach_name = QStringLiteral("Stockfish");  // what coach and analyst are, for messages
 };
 
 // What --screenshot asks the window to do before saving a picture of itself.
@@ -59,16 +78,32 @@ struct Script {
     bool rank = false;
     int clock = -1;        // index into chess::time_control_options()
     QString theme;
+    QString opponent;          // "own", "stockfish" or "online" (opens the online dialog)
+    bool resign = false;       // resign after the moves (the game is then saved)
+    bool open_game = false;    // open the newest saved game for replay
+    QString online_server;     // host:port: connect from the online dialog
+    QString online_user;
+    QString online_password;
+    QString online_challenge;  // challenge this user ("*": any opponent)
     QString screenshot;
 };
 
-class MainWindow : public QMainWindow, private chess::GameListener, private chess::LessonListener {
+class MainWindow : public QMainWindow,
+                   private chess::GameListener,
+                   private chess::LessonListener
+#ifdef CHESSCPP_HAS_ONLINE
+    ,
+                   private chess::OnlineListener
+#endif
+{
     Q_OBJECT
 public:
     MainWindow(Engines engines, std::vector<chess::Lesson> lessons, QWidget* parent = nullptr);
     ~MainWindow() override;
 
     void runScript(Script script);
+    // "stockfish" or "own": the opponent from the next game (and starts one); "online": the online dialog.
+    void setOpponent(const QString& opponent);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;  // clears hover hints when leaving the ranking
@@ -87,6 +122,17 @@ private:
     // --- LessonListener
     void lesson_changed() override;
     void lesson_completed(const chess::Lesson& l) override;
+#ifdef CHESSCPP_HAS_ONLINE
+    // --- OnlineListener
+    void online_state_changed(chess::OnlineState s) override;
+    void online_game_starting() override;
+    void online_game_over(const std::string& result, const std::string& reason) override;
+    void openOnline();
+#endif
+#ifdef CHESSCPP_HAS_GAMES_DB
+    void openStoredGame(qint64 id);
+    void openGamesDatabase();
+#endif
 
     // --- building the UI
     void buildMenus();
@@ -101,6 +147,11 @@ private:
     void startGame(const chess::Position& start, chess::Color me);
     void onBoardMove(chess::Move m);
     void togglePause();
+    void resignGame();
+    chess::IEngine* localOpponent();  // per settings_; builds our engine if needed
+    QString opponentName() const;
+    void refreshOpponentInfo();
+    bool leaveOnlineGame();           // false: the user wants to stay in it
     const chess::Position& shownPosition() const;
     void goTo(int position_index);  // index into game().positions(); the last one means "live"
     int shownIndex() const;
@@ -143,8 +194,26 @@ private:
     bool scripted_ = false;          // --screenshot: don't save settings
     QtExecutor executor_{this};
     chess::SteadyClock clock_source_;
+    chess::SwitchableEngine player_;             // what the GameController plays against
+    std::unique_ptr<chess::OwnEngine> own_;      // our engine, built on first use and when its settings change
+    std::pair<int, bool> own_config_{0, false};  // threads, NNUE of own_
+    std::string own_description_;
+    bool online_game_ = false;                   // the current game is an online one
+#ifdef CHESSCPP_HAS_GAMES_DB
+    std::unique_ptr<chess::GamesController> games_db_;
+    std::unique_ptr<chess::GameAutosaver> autosaver_;
+    std::unique_ptr<chess::storage::GameRepository> cache_repo_;  // its own connection: used from engine threads
+    std::unique_ptr<chess::storage::AnalysisCache> cache_;
+    std::unique_ptr<chess::CachingEngine> caching_coach_;
+    GamesPanel* games_panel_ = nullptr;
+    QString games_path_;
+#endif
     std::unique_ptr<chess::GameController> game_;
     std::unique_ptr<chess::LessonController> lesson_;
+#ifdef CHESSCPP_HAS_ONLINE
+    std::unique_ptr<chess::OnlineGameController> online_;
+    OnlineDialog* online_dialog_ = nullptr;
+#endif
 
     // Presentation state (not game logic)
     int view_ = -1;                  // -1: live position; otherwise the position index being reviewed
@@ -174,7 +243,11 @@ private:
     QAction* act_resign_ = nullptr;
     QAction* act_pause_ = nullptr;
     std::vector<QAction*> theme_actions_;
+    std::vector<QAction*> thread_actions_;
+    QAction* act_nnue_ = nullptr;
     // play tab
+    QComboBox* opponent_ = nullptr;
+    QLabel* opponent_info_ = nullptr;
     QComboBox* level_ = nullptr;
     QComboBox* color_ = nullptr;
     QComboBox* time_control_ = nullptr;
