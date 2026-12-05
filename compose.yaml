@@ -1,0 +1,35 @@
+# docker compose up -d       (UNVERIFIED: Docker was not available when this
+#                             was written; see docker/analyzerd.Dockerfile)
+#
+# Clients on the host talk to the daemon through the socket in ./run:
+#   CHESS_ANALYZERD_SOCKET=$PWD/run/analyzerd.sock chess_analyze ping
+# (create ./run first, owned by uid 10001: mkdir run && sudo chown 10001 run)
+#
+# chess_server (track 8) is not here yet. When it lands, add a service built
+# from docker/server.Dockerfile that mounts the same socket volume and gets
+# its TLS key through `secrets:` (security::load_secret reads <NAME>_FILE).
+name: chesscpp
+
+services:
+  analyzerd:
+    build:
+      context: .
+      dockerfile: docker/analyzerd.Dockerfile
+    image: chesscpp/analyzerd:latest
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true                    # no writable files in the image ...
+    tmpfs:
+      - /tmp:size=16m,mode=1777        # ... except scratch space
+    volumes:
+      - ./run:/run/chess               # the Unix socket, shared with the host
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none                 # a Unix-socket service needs no network
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 2
+    environment:
+      CHESS_ANALYZERD_SOCKET: /run/chess/analyzerd.sock
+      # CHESSCPP_CRASH_DIR: /run/chess   # opt-in crash reports

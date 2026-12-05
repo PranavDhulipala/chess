@@ -5,7 +5,7 @@
 
 set(CPACK_PACKAGE_NAME "chesscpp")
 set(CPACK_PACKAGE_VENDOR "ChessCpp")
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}.0")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")  # MAJOR.MINOR.PATCH (tools/release.sh bumps it)
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "ChessCpp analysis daemon, client and evaluation plugins")
 set(CPACK_PACKAGE_DESCRIPTION
     "chess_analyzerd serves chess analysis (UCI engine, opening book, evaluation plugins) over a Unix socket, started by systemd socket activation. chess_analyze is its command-line client.")
