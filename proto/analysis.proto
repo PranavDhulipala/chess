@@ -1,0 +1,51 @@
+// Track 8: engine analysis as a gRPC service (Linux build).
+//
+//   BestMove: unary. One search, one answer. The client's deadline bounds it.
+//   Analyze:  server streaming. Searches again and again with doubling think
+//             time and streams every result, until max_steps, the client's
+//             deadline, or the client cancels.
+//
+// Errors are gRPC status codes, not fields: INVALID_ARGUMENT (bad FEN),
+// DEADLINE_EXCEEDED, CANCELLED, INTERNAL (the engine failed).
+
+syntax = "proto3";
+
+package chesscpp.analysis.v1;
+
+service Analysis {
+  rpc BestMove(BestMoveRequest) returns (BestMoveReply);
+  rpc Analyze(AnalyzeRequest) returns (stream AnalysisUpdate);
+}
+
+message Line {
+  int32 depth = 1;
+  int32 multipv = 2;
+  bool mate = 3;        // score is "mate in N" instead of centipawns
+  int32 score = 4;      // from the side to move's view
+  repeated string pv = 5;
+}
+
+message BestMoveRequest {
+  string fen = 1;
+  uint32 movetime_ms = 2;  // 0: the server's default
+  uint32 multipv = 3;      // 0: 1
+}
+
+message BestMoveReply {
+  string bestmove = 1;     // empty: no legal moves
+  repeated Line lines = 2;
+}
+
+message AnalyzeRequest {
+  string fen = 1;
+  uint32 first_movetime_ms = 2;  // 0: the server's default; doubles each step
+  uint32 max_steps = 3;          // 0: the server's limit
+  uint32 multipv = 4;
+}
+
+message AnalysisUpdate {
+  uint32 step = 1;
+  uint32 movetime_ms = 2;
+  string bestmove = 3;
+  repeated Line lines = 4;
+}
