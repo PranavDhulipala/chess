@@ -315,7 +315,7 @@ int Worker::negamax(int alpha, int beta, int depth, int ply, bool null_allowed) 
     if (features().null_move && !pv_node && !in_check && null_allowed && depth >= 3) {
         // BEGIN SOLUTION(track9): Null move: if eval >= beta and we have a piece, pass (do_null_move), search depth-1-R with a null window around beta, cut off on a fail high.
         if (eval_->evaluate(pos_) >= beta && has_non_pawn_material(pos_, pos_.side_to_move())) {
-            const int r = 3 + depth / 6;
+            const int r = 2 + depth / 6;
             const UndoInfo undo = pos_.do_null_move();
             keys_.push_back(pos_.hash());
             const int score = -negamax(-beta, -beta + 1, depth - 1 - r, ply + 1, false);
