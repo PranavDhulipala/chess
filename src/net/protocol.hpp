@@ -18,11 +18,24 @@
 // request_id; the server answers with the same request_id. Server pushes
 // (a move by the opponent, a new game) use request_id 0.
 //
-// Versioning rules (see course/track08.md):
+// Versioning rules (see course/track08.md and course/track12.md, part 2):
 // - Message ids are never reused or reordered: new messages are appended.
 // - A field is never removed or retyped; a change of meaning is a new version.
-// - Hello/Welcome negotiate the version first; a server answers an unknown
-//   version with Error{UnsupportedVersion} and closes.
+// - New fields are appended to a message and tagged with the version that
+//   introduced them (`field_since`). The binary codec is positional and
+//   strict, so it writes a field only to peers that negotiated a version that
+//   has it; JSON is named and tolerant (unknown fields are ignored).
+// - Hello/Welcome negotiate the version first. The client says the highest
+//   version it speaks; a v2+ server answers min(client, server). A v1 server
+//   (track 8) rejects anything but 1 with Error{UnsupportedVersion}: a v2
+//   client then reconnects speaking 1 (client.cpp). Hello, Welcome and the
+//   handshake Error are always encoded as version 1, so any peer can read them.
+//
+// History:
+//   1  track 8.
+//   2  track 12: Move.trace_id (client -> server: the client's trace id, so
+//      one move can be followed through both logs) and MovePlayed.san (the
+//      move in SAN, for spectators). ErrorCode::ShuttingDown.
 
 #include <array>
 #include <cstdint>
@@ -34,7 +47,8 @@
 
 namespace chess::net {
 
-inline constexpr std::uint32_t ProtocolVersion = 1;
+inline constexpr std::uint32_t ProtocolVersion = 2;     // the newest version this build speaks
+inline constexpr std::uint32_t MinProtocolVersion = 1;  // the oldest it still accepts
 using GameNo = std::uint64_t;
 
 // Stable error codes (part of the protocol: never renumber).
@@ -53,6 +67,7 @@ enum class ErrorCode : std::uint32_t {
     GameIsOver = 12,
     RateLimited = 13,
     Internal = 14,
+    ShuttingDown = 15,  // v2: the server is draining; try another server or later
 };
 std::string_view to_string(ErrorCode code);
 
@@ -180,12 +195,16 @@ struct GameState {
 struct Move {
     static constexpr std::uint8_t id = 11;
     static constexpr std::string_view type_name = "move";
-    static constexpr std::array<std::string_view, 3> field_names{"game_id", "uci", "key"};
+    static constexpr std::array<std::string_view, 4> field_names{"game_id", "uci", "key", "trace_id"};
+    static constexpr std::array<std::uint32_t, 4> field_since{1, 1, 1, 2};
     GameNo game_id = 0;
     std::string uci;
     std::string key;
-    auto fields() { return std::tie(game_id, uci, key); }
-    auto fields() const { return std::tie(game_id, uci, key); }
+    // v2. `{}`: a default member initializer keeps `Move{id, uci, key}` (written
+    // before the field existed) free of -Wmissing-field-initializers.
+    std::string trace_id{};
+    auto fields() { return std::tie(game_id, uci, key, trace_id); }
+    auto fields() const { return std::tie(game_id, uci, key, trace_id); }
     bool operator==(const Move&) const = default;
 };
 
@@ -206,14 +225,16 @@ struct MoveOk {
 struct MovePlayed {
     static constexpr std::uint8_t id = 13;
     static constexpr std::string_view type_name = "move_played";
-    static constexpr std::array<std::string_view, 5> field_names{"game_id", "ply", "uci", "fen", "result"};
+    static constexpr std::array<std::string_view, 6> field_names{"game_id", "ply", "uci", "fen", "result", "san"};
+    static constexpr std::array<std::uint32_t, 6> field_since{1, 1, 1, 1, 1, 2};
     GameNo game_id = 0;
     std::uint32_t ply = 0;
     std::string uci;
     std::string fen;
     std::string result = "*";
-    auto fields() { return std::tie(game_id, ply, uci, fen, result); }
-    auto fields() const { return std::tie(game_id, ply, uci, fen, result); }
+    std::string san{};  // v2: the move in SAN ("Nf3")
+    auto fields() { return std::tie(game_id, ply, uci, fen, result, san); }
+    auto fields() const { return std::tie(game_id, ply, uci, fen, result, san); }
     bool operator==(const MovePlayed&) const = default;
 };
 
@@ -279,6 +300,19 @@ constexpr bool ids_match_index(std::index_sequence<I...>) {
 static_assert(detail::ids_match_index(std::make_index_sequence<std::variant_size_v<Message>>{}),
               "message ids must be 1, 2, 3... in variant order");
 
+// The protocol version that introduced field `index` of message T (1 for
+// messages without a `field_since` table).
+template <typename T>
+constexpr std::uint32_t since_version(std::size_t index) {
+    if constexpr (requires { T::field_since; }) {
+        static_assert(T::field_since.size() == T::field_names.size(), "one field_since entry per field");
+        return T::field_since[index];
+    } else {
+        (void)index;
+        return 1;
+    }
+}
+
 inline std::string_view type_name(const Message& m) {
     return std::visit([](const auto& msg) { return std::decay_t<decltype(msg)>::type_name; }, m);
 }
@@ -303,6 +337,7 @@ inline std::string_view to_string(ErrorCode code) {
     case ErrorCode::GameIsOver: return "game_is_over";
     case ErrorCode::RateLimited: return "rate_limited";
     case ErrorCode::Internal: return "internal";
+    case ErrorCode::ShuttingDown: return "shutting_down";
     }
     return "unknown";
 }

@@ -38,10 +38,10 @@ bool from_json_field(const json& j, T& out) {
     return true;
 }
 
-using AltDecoder = bool (*)(const json&, Message&, std::string&);
+using AltDecoder = bool (*)(const json&, Message&, std::string&, std::uint32_t);
 
 template <std::size_t I>
-bool decode_alternative(const json& j, Message& out, std::string& error) {
+bool decode_alternative(const json& j, Message& out, std::string& error, std::uint32_t version) {
     using T = std::variant_alternative_t<I, Message>;
     auto& msg = out.emplace<I>();
     auto fields = msg.fields();
@@ -49,7 +49,7 @@ bool decode_alternative(const json& j, Message& out, std::string& error) {
     [&]<std::size_t... F>(std::index_sequence<F...>) {
         (
             [&] {
-                if (!ok) return;
+                if (!ok || since_version<T>(F) > version) return;  // not in this version: keep the default
                 const auto it = j.find(std::string(T::field_names[F]));
                 if (it == j.end()) return;  // missing: keep the default
                 if (!from_json_field(*it, std::get<F>(fields))) {
@@ -76,9 +76,9 @@ constexpr auto names = make_names(std::make_index_sequence<std::variant_size_v<M
 
 }  // namespace
 
-std::string encode_json(const Envelope& envelope) {
+std::string encode_json(const Envelope& envelope, std::uint32_t version) {
     json j;
-    j["v"] = ProtocolVersion;
+    j["v"] = version;
     j["id"] = envelope.request_id;
     std::visit(
         [&](const auto& msg) {
@@ -86,21 +86,23 @@ std::string encode_json(const Envelope& envelope) {
             j["type"] = T::type_name;
             const auto fields = msg.fields();
             [&]<std::size_t... F>(std::index_sequence<F...>) {
-                ((j[std::string(T::field_names[F])] = std::get<F>(fields)), ...);
+                ((since_version<T>(F) <= version ? void(j[std::string(T::field_names[F])] = std::get<F>(fields)) : void()), ...);
             }(std::make_index_sequence<std::tuple_size_v<decltype(fields)>>{});
         },
         envelope.body);
     return j.dump();
 }
 
-std::expected<Envelope, std::string> decode_json(std::string_view text) {
+std::expected<Envelope, std::string> decode_json(std::string_view text, std::uint32_t max_version) {
     json j = json::parse(text, nullptr, /*allow_exceptions=*/false);
     if (j.is_discarded()) return std::unexpected("not valid JSON");
     if (!j.is_object()) return std::unexpected("not a JSON object");
     const auto v = j.find("v");
-    if (v == j.end() || !v->is_number_unsigned() || v->get<std::uint64_t>() != ProtocolVersion) {
+    if (v == j.end() || !v->is_number_unsigned() || v->get<std::uint64_t>() < MinProtocolVersion ||
+        v->get<std::uint64_t>() > max_version) {
         return std::unexpected("missing or unsupported protocol version");
     }
+    const auto version = static_cast<std::uint32_t>(v->get<std::uint64_t>());
     const auto type = j.find("type");
     if (type == j.end() || !type->is_string()) return std::unexpected("missing message type");
     const auto name = type->get<std::string>();
@@ -113,7 +115,7 @@ std::expected<Envelope, std::string> decode_json(std::string_view text) {
         return std::unexpected("bad request id");
     }
     std::string error;
-    if (!decoders[index](j, env.body, error)) return std::unexpected(error);
+    if (!decoders[index](j, env.body, error, version)) return std::unexpected(error);
     return env;
 }
 
