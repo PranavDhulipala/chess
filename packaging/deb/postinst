@@ -1,0 +1,9 @@
+#!/bin/sh
+# Debian maintainer script: runs after the package's files are unpacked.
+set -e
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null || true
+    # Enable and start the *socket*: the service starts on the first connection.
+    systemctl enable --now chess-analyzerd.socket >/dev/null || true
+fi
+exit 0
