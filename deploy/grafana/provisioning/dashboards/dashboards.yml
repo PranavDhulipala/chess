@@ -1,0 +1,15 @@
+# Grafana dashboard provisioning: load every JSON file in /etc/grafana/dashboards
+# (bind-mounted from deploy/grafana/dashboards by deploy/compose.yaml).
+# UNVERIFIED: not run (no Docker available). Syntax-checked as YAML only.
+apiVersion: 1
+
+providers:
+  - name: chesscpp
+    folder: ChessCpp
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false

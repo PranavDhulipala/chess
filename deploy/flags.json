@@ -1,0 +1,7 @@
+{
+  "fault.db_latency_ms": 0,
+  "fault.engine_crash_loop": false,
+  "fault.drop_connection_pct": 0,
+  "protocol.v2": true,
+  "tracing": false
+}
