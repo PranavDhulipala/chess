@@ -134,7 +134,9 @@ TEST(NnueFeatures, DirtyPiecesOfSpecialMoves) {
             EXPECT_EQ(d.n_removed, 2);
             EXPECT_EQ(d.removed[1].square, make_square(3, 4));  // the d5 pawn
         }
-        if (m.flag == MoveFlag::Promotion) EXPECT_EQ(d.added[0].piece.type, m.promotion);
+        if (m.flag == MoveFlag::Promotion) {
+            EXPECT_EQ(d.added[0].piece.type, m.promotion);
+        }
     }
 }
 
@@ -297,9 +299,12 @@ TEST(NnueEval, AutoPicksAnAvailableBackend) {
     const Evaluator eval(random_network(1));
     EXPECT_NE(eval.backend(), Backend::Auto);
     EXPECT_TRUE(backend_available(eval.backend()));
-    if (backend_available(Backend::Avx2)) EXPECT_EQ(eval.backend(), Backend::Avx2);
+    if (backend_available(Backend::Avx2)) {
+        EXPECT_EQ(eval.backend(), Backend::Avx2);
+    } else {
+        EXPECT_THROW(Evaluator(random_network(1), Backend::Avx2), std::invalid_argument);
+    }
     EXPECT_THROW(Evaluator(nullptr), std::invalid_argument);
-    if (!backend_available(Backend::Avx2)) EXPECT_THROW(Evaluator(random_network(1), Backend::Avx2), std::invalid_argument);
 }
 
 // ---------------------------------------------------------------------------
