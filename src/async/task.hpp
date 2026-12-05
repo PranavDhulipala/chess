@@ -176,8 +176,7 @@ public:
             // BEGIN SOLUTION(track5): Remember who to resume when we finish, then start the task by returning its handle (symmetric transfer).
             handle.promise().set_continuation(awaiting);
             return handle;
-            // STUB (void)awaiting;
-            // STUB return std::noop_coroutine();
+            // STUB return awaiting;  // resumes the awaiter at once: the task never runs
             // END SOLUTION
         }
         T await_resume() {

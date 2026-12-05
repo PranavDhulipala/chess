@@ -17,6 +17,7 @@
 #include <iterator>
 #include <memory>
 #include <ranges>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -38,7 +39,6 @@ public:
         std::suspend_always initial_suspend() noexcept { return {}; }  // lazy: run on the first begin()
         std::suspend_always final_suspend() noexcept { return {}; }    // stay alive so done() can be checked
 
-        // BEGIN SOLUTION(track5): Remember where the yielded value is and suspend (for lvalues and temporaries).
         std::suspend_always yield_value(const value_type& value) noexcept {
             current = std::addressof(value);
             return {};
@@ -47,8 +47,6 @@ public:
             current = std::addressof(value);
             return {};
         }
-        // STUB std::suspend_always yield_value(const value_type& value) noexcept { (void)value; return {}; }
-        // END SOLUTION
         void return_void() noexcept {}
         void unhandled_exception() noexcept { error = std::current_exception(); }
 
@@ -114,7 +112,7 @@ private:
         if (!h || h.done()) return;
         h.resume();
         if (h.done() && h.promise().error) std::rethrow_exception(std::exchange(h.promise().error, {}));
-        // STUB (void)h;
+        // STUB if (h) throw std::logic_error("Generator::advance is not implemented yet");
         // END SOLUTION
     }
 
