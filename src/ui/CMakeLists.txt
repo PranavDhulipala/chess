@@ -14,7 +14,22 @@ qt_add_library(chess_ui STATIC
     qt_settings_store.hpp
     style.hpp
 )
-target_link_libraries(chess_ui PUBLIC chess_app Qt6::Widgets)
+target_link_libraries(chess_ui PUBLIC chess_app chess_own_engine Qt6::Widgets)
+# Optional parts: each only if its library was built (graceful degradation).
+if(TARGET chess_app_games)  # SQLite: the Games tab, autosave, the coach's analysis cache
+    target_sources(chess_ui PRIVATE games_panel.cpp games_panel.hpp)
+    target_link_libraries(chess_ui PUBLIC chess_app_games)
+    target_compile_definitions(chess_ui PUBLIC CHESSCPP_HAS_GAMES_DB=1)
+else()
+    message(STATUS "chess_app_games not built: the app has no Games tab")
+endif()
+if(TARGET chess_app_online)  # chess_net: Play online
+    target_sources(chess_ui PRIVATE online_dialog.cpp online_dialog.hpp)
+    target_link_libraries(chess_ui PUBLIC chess_app_online)
+    target_compile_definitions(chess_ui PUBLIC CHESSCPP_HAS_ONLINE=1)
+else()
+    message(STATUS "chess_app_online not built: the app has no online play")
+endif()
 
 qt_add_executable(chesscpp
     main.cpp
@@ -42,6 +57,15 @@ if(CHESSCPP_STOCKFISH)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CHESSCPP_STOCKFISH}" "$<TARGET_FILE_DIR:chesscpp>/engine/${_engine_name}"
         VERBATIM)
 endif()
+
+# The bundled NNUE network (track 10), next to the app in nnue/, where the
+# engine looks first (search::network_candidates). Installed to share/chesscpp/nnue.
+set(_network "${PROJECT_SOURCE_DIR}/data/nnue/chesscpp-768.nnue")
+add_custom_command(TARGET chesscpp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:chesscpp>/nnue"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_network}" "$<TARGET_FILE_DIR:chesscpp>/nnue/"
+    VERBATIM)
+install(FILES "${_network}" DESTINATION share/chesscpp/nnue)
 
 # On Windows, copy the Qt DLLs next to the exe so it runs from the build folder.
 if(WIN32)

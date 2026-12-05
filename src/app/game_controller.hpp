@@ -110,6 +110,15 @@ public:
     void pause();
     void resume();
     void tick();                // checks the clocks for a fallen flag; call it often (the UI uses a timer)
+    // Shows a stored game for replay (the Games panel): GameOver at once, with
+    // `end` (GameEnd{} for an unfinished one), no engine moves, no undo, no clocks.
+    void review(const Game& game, Color me, GameEnd end);
+    // Continues a game already in progress (an online game joined midway):
+    // like new_game() from the game's start with its moves played, no clocks.
+    void resume_game(const Game& game, Color me);
+    // Ends the game for a reason the board and the clock don't know about:
+    // an online opponent resigned or left. Ignored if no game is running.
+    void end_game(GameEnd e);
     // Asks the coach about any position (cached by FEN). analysis_ready() tells when it's in.
     void request_analysis(const std::string& fen, Millis time);
 
@@ -117,6 +126,7 @@ public:
     GameState state() const { return state_; }
     bool started() const { return started_; }
     bool paused() const { return paused_; }
+    bool reviewing() const { return reviewing_; }  // the game came from review()
     bool my_turn() const { return state_ == GameState::PlayerToMove || state_ == GameState::CoachAnalysing; }
     bool can_undo() const { return started_ && history_.can_undo(); }
     bool can_redo() const { return started_ && history_.can_redo(); }
@@ -143,6 +153,7 @@ private:
     void answer_draw();
     bool check_flag();
     void moved();                      // after any change of the move list
+    void load(const Game& game, Color me);  // review() and resume_game()
 
     template <typename F>
     void notify(F f) {
@@ -160,6 +171,7 @@ private:
     GameState state_ = GameState::Idle;
     bool started_ = false;
     bool paused_ = false;
+    bool reviewing_ = false;
     GameRecord record_;
     CommandHistory history_;
     Color me_ = Color::White;

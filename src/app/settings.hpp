@@ -34,6 +34,16 @@ struct AppSettings {
     int time_control = 0;          // index into time_control_options()
     std::string theme = "Brown";   // one of board_themes()
     std::string engine_path;       // empty: search for Stockfish
+    // The opponent (tracks 8 and 9). Online play is chosen per session, not stored.
+    std::string opponent = "stockfish";  // "stockfish" or "own"
+    int own_threads = 1;                 // our engine: 1..64 search threads (Lazy SMP)
+    bool own_nnue = true;                // our engine: NNUE evaluation (else PeSTO)
+    // The last online server and user (never the password).
+    std::string online_host = "127.0.0.1";
+    std::string online_port = "7878";
+    bool online_tls = false;
+    std::string online_ca;
+    std::string online_user;
 
     static AppSettings load(const SettingsStore& store);
     void save(SettingsStore& store) const;

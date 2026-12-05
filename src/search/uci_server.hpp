@@ -8,6 +8,9 @@
 //   isready                  -> readyok (answered even while searching)
 //   ucinewgame               -> forget the table and history
 //   setoption name Hash value 64 / name Threads value 4 / feature switches
+//             name UseNNUE value true|false / name EvalFile value <file>
+//                            (NNUE by default, if the bundled network loads;
+//                            "info string evaluation ..." says what is in use)
 //   position startpos|fen <fen> [moves e2e4 ...]
 //   go [depth N] [nodes N] [movetime ms] [wtime ms btime ms winc ms binc ms movestogo N] [infinite]
 //                            -> info ... (per depth), then bestmove <move> [ponder <move>]
@@ -28,6 +31,7 @@
 #include <vector>
 
 #include "core/position.hpp"
+#include "search/nnue_evaluator.hpp"
 #include "search/search.hpp"
 
 namespace chess::search {
@@ -36,7 +40,7 @@ class UciServer {
 public:
     using Output = std::function<void(std::string_view line)>;
 
-    explicit UciServer(Output out, Options options = {});
+    explicit UciServer(Output out, Options options = {}, EvalChoice eval = {});
     ~UciServer();
     UciServer(const UciServer&) = delete;
     UciServer& operator=(const UciServer&) = delete;
@@ -49,6 +53,8 @@ public:
     void wait();
 
     const Position& position() const { return position_; }
+    // What the search evaluates with now ("NNUE (...)" or "PeSTO...").
+    const std::string& evaluation() const { return eval_description_; }
 
 private:
     void send(std::string_view line);
@@ -58,6 +64,7 @@ private:
     void go(std::span<const std::string_view> words);
     void bench(int depth);
     void stop_search();    // "stop": end the search now
+    void apply_eval();     // (re)builds the evaluator from eval_
 
     Output out_;
     std::mutex out_mutex_;
@@ -68,6 +75,8 @@ private:
     bool limit_strength_ = false;
     int elo_ = 0;
     bool infinite_ = false;  // the current search is "go infinite"
+    EvalChoice eval_;
+    std::string eval_description_;
     std::jthread thinker_;
 };
 
