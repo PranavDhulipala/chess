@@ -21,7 +21,7 @@
 # Environment:
 #   DOCKER                 docker command (default: docker; e.g. "podman" or "sudo docker")
 #   CHESS_COMPOSE_FILES    compose files, colon-separated (default: deploy/compose.yaml)
-#                          e.g. docker/compose.yaml:deploy/compose.yaml to join track 11's stack
+#                          (deploy/compose.yaml builds track 11's docker/server.Dockerfile as chesscpp/server)
 #   CHESS_PORT             host port of chess_server (default: 7878)
 #   READY_URL              readiness URL (default: http://127.0.0.1:$CHESS_PORT/api/ready)
 #   READY_CHECK            http (poll READY_URL with curl) or health (container

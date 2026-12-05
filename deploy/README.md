@@ -28,17 +28,25 @@ for when and how to roll back, and `docs/ops/slo.md` for the SLOs themselves.
 
 ## The server image
 
-This folder never builds anything: it uses
-`chesscpp/chess_server:${CHESS_SERVER_VERSION:-0.3.0}`. Track 11 owns the
-Dockerfiles under `docker/`. Build and tag with them, for example:
+The image is track 11's: `docker/server.Dockerfile`, tagged `chesscpp/server`
+(the root `compose.yaml` builds the same image). `deploy/compose.yaml` does not
+duplicate it; it builds it from that Dockerfile and tags it with
+`CHESS_SERVER_VERSION` (default `latest`). To build a release by hand:
 
 ```sh
-docker build -f docker/Dockerfile.server -t chesscpp/chess_server:0.3.0 .
+docker build -f docker/server.Dockerfile -t chesscpp/server:0.3.0 .
 ```
 
-(or whatever track 11 names its server Dockerfile). The image must contain
-`chess_server` as its entry point and `chess_client` on `PATH`, because the
-health check runs `chess_client --port 7878 ready`.
+What the stack changes about how the image runs:
+
+- `command:` replaces the image's CMD (`--bind 0.0.0.0 --port 7878 --db
+  /var/lib/chess/games.db`): on chess_server's command line those would beat
+  the `CHESSCPP_*` environment (defaults < file < env < CLI), and the stack
+  wants Postgres from `CHESSCPP_DB`.
+- The health check runs `/opt/chesscpp/bin/chess_client --port 7878 ready`
+  (`GET /api/ready`: database and engine checks, 503 while draining) instead
+  of the image's `/api/live` check.
+- Track 11's hardening (uid 10001, read-only root, no capabilities) is kept.
 
 ## Starting the stack
 
@@ -74,29 +82,14 @@ and the server re-reads it when it changes. Edit it **in place**
 (`cp deploy/flags.db-slow.json deploy/flags.json` keeps the inode); an editor
 that saves by writing a new file and renaming it breaks a single-file bind
 mount, and the container keeps seeing the old file. To mount a different file,
-set `CHESS_FLAGS_FILE=../deploy/<file>` (paths are relative to `deploy/`, see
-the comment at the top of `compose.yaml`); that recreates the container.
+set `CHESS_FLAGS_FILE=./<file>` (paths are relative to `deploy/`); that recreates the container.
 
-## Joining track 11's `docker/` stack
+## Track 11's root `compose.yaml`
 
-Either merge the files, later ones overriding earlier ones service by service:
-
-```sh
-docker compose -f docker/compose.yaml -f deploy/compose.yaml up -d
-CHESS_COMPOSE_FILES=docker/compose.yaml:deploy/compose.yaml deploy/rollback.sh deploy 0.3.1
-```
-
-or, if track 11's file does not itself define `chess_server`, add to the top of
-`deploy/compose.yaml`:
-
-```yaml
-include:
-  - path: ../docker/compose.yaml
-```
-
-(`include:` refuses duplicate service names, so it is for disjoint files only.)
-All paths in `deploy/compose.yaml` are written as `../deploy/...` so they stay
-correct when another file comes first on the command line.
+Use one or the other, not both: the root `compose.yaml` runs the same image as
+a service called `server` with SQLite (plus `analyzerd`); this stack runs it as
+`chess_server` with Postgres, Prometheus and Grafana. Combining the two files
+would start two servers.
 
 ## Deploying and rolling back
 
@@ -126,7 +119,7 @@ default 0.3.0, so for ad-hoc commands run
    `chess_client` games or the track 12 load generator) so the SLO panels have data.
 
    ```sh
-   docker build -f docker/Dockerfile.server -t chesscpp/chess_server:0.3.0 .
+   docker build -f docker/server.Dockerfile -t chesscpp/server:0.3.0 .
    docker compose -f deploy/compose.yaml up -d
    deploy/rollback.sh adopt 0.3.0
    ```
@@ -135,8 +128,8 @@ default 0.3.0, so for ad-hoc commands run
    0.3.1 that exits at start (setting `ENTRYPOINT` also clears the base image's `CMD`):
 
    ```sh
-   printf 'FROM chesscpp/chess_server:0.3.0\nENTRYPOINT ["chess_client", "--port", "1", "ready"]\n' \
-     | docker build -t chesscpp/chess_server:0.3.1 -
+   printf 'FROM chesscpp/server:0.3.0\nENTRYPOINT ["/opt/chesscpp/bin/chess_client", "--port", "1", "ready"]\n' \
+     | docker build -t chesscpp/server:0.3.1 -
    READY_TIMEOUT_S=45 deploy/rollback.sh deploy 0.3.1; echo "exit=$?"   # expect exit=1
    deploy/rollback.sh status                                           # current: 0.3.0
    ```
@@ -151,8 +144,8 @@ default 0.3.0, so for ad-hoc commands run
    performance regression that ships with the release:
 
    ```sh
-   docker tag chesscpp/chess_server:0.3.0 chesscpp/chess_server:0.3.2
-   CHESS_FLAGS_FILE=../deploy/flags.db-slow.json deploy/rollback.sh deploy 0.3.2   # ready: exit 0
+   docker tag chesscpp/server:0.3.0 chesscpp/server:0.3.2
+   CHESS_FLAGS_FILE=./flags.db-slow.json deploy/rollback.sh deploy 0.3.2   # ready: exit 0
    ```
 
    Within minutes: "DB latency p99 by op" passes 100 ms, "Move latency p99"

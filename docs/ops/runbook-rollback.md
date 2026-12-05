@@ -35,7 +35,7 @@ minute, no new code under pressure.
    releases, the container state, `/api/ready` and `/api/version`.
    Confirm "previous" is the version that was healthy before the incident.
 2. **Is the previous image still present?**
-   `docker image inspect chesscpp/chess_server:<previous>`; if it was pruned,
+   `docker image inspect chesscpp/server:<previous>`; if it was pruned,
    rebuild it from that release's tag with track 11's Dockerfile first.
 3. **Schema compatibility.** Did the release being rolled back ship a migration?
    Check its release notes / `src/storage` migrations. Additive only (new
