@@ -4,6 +4,7 @@
 # the UCI server. Depends on chess_core only (no engine client, no Qt).
 add_library(chess_search
     evaluator.cpp
+    variant_eval.cpp
     tt.cpp
     time_manager.cpp
     search.cpp

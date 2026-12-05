@@ -1,5 +1,7 @@
 #include "search/evaluator.hpp"
 
+#include "search/variant_eval.hpp"
+
 #include <array>
 #include <cstddef>
 #include <utility>
@@ -169,9 +171,7 @@ constexpr Folded Tables = fold();
 // sides' table sums cancel out.
 static_assert(Tables.mg[0][12] == -Tables.mg[6][52], "white e2 pawn mirrors black e7 pawn");
 
-}  // namespace
-
-int PestoEvaluator::evaluate(const Position& pos) const {
+int pesto(const Position& pos) {
     // BEGIN SOLUTION(track9): Sum mg/eg table values and the game phase over all pieces; blend by phase; return from the side to move's view.
     int mg = 0, eg = 0, phase = 0;
     for (Square s = 0; s < 64; ++s) {
@@ -189,6 +189,14 @@ int PestoEvaluator::evaluate(const Position& pos) const {
     // STUB (void)pos;
     // STUB return 0;
     // END SOLUTION
+}
+
+}  // namespace
+
+int PestoEvaluator::evaluate(const Position& pos) const {
+    // Track 13: variants add their own terms (variant_eval.cpp); standard chess pays one branch.
+    if (pos.variant() != Variant::Standard) [[unlikely]] return pesto(pos) + variant_bonus(pos);
+    return pesto(pos);
 }
 
 }  // namespace chess::search
