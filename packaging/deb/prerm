@@ -1,0 +1,10 @@
+#!/bin/sh
+# Debian maintainer script: runs before the package's files are removed.
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl stop chess-analyzerd.socket chess-analyzerd.service >/dev/null 2>&1 || true
+    if [ "$1" = "remove" ]; then
+        systemctl disable chess-analyzerd.socket >/dev/null 2>&1 || true
+    fi
+fi
+exit 0
