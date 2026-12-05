@@ -8,14 +8,15 @@
 #include <utility>
 #include <vector>
 
+#include "core/export.hpp"
 #include "core/position.hpp"
 
 namespace chess {
 
-std::uint64_t perft(const Position& pos, int depth);
+CHESS_CORE_API std::uint64_t perft(const Position& pos, int depth);
 
 // Per first move: (move, number of positions below it). Used to find bugs:
 // compare against Stockfish's "go perft N" output and look where they differ.
-std::vector<std::pair<Move, std::uint64_t>> perft_divide(const Position& pos, int depth);
+CHESS_CORE_API std::vector<std::pair<Move, std::uint64_t>> perft_divide(const Position& pos, int depth);
 
 }  // namespace chess

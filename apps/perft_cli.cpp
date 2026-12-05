@@ -2,18 +2,34 @@
 // Counts positions reachable in `depth` moves, listed per first move, and
 // reports speed. Compare with Stockfish: "position fen <fen>" then "go perft <depth>".
 
+#include <charconv>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <format>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 #include "core/notation.hpp"
 #include "core/perft.hpp"
 
+namespace {
+
+constexpr int MaxDepth = 10;  // depth 10 from the start position is ~70 trillion nodes: enough
+
+}  // namespace
+
 int main(int argc, char** argv) {
-    const int depth = argc > 1 ? std::atoi(argv[1]) : 5;
+    // Validate the command line instead of trusting it (atoi("abc") is 0, atoi("1e9") is 1).
+    int depth = 5;
+    if (argc > 1) {
+        const std::string_view arg = argv[1];
+        const auto [end, ec] = std::from_chars(arg.data(), arg.data() + arg.size(), depth);
+        if (ec != std::errc{} || end != arg.data() + arg.size() || depth < 1 || depth > MaxDepth) {
+            std::cerr << std::format("usage: chess_perft [depth 1..{}] [fen]\n", MaxDepth);
+            return 2;
+        }
+    }
     std::string fen(chess::StartFen);
     if (argc > 2) {
         fen.clear();

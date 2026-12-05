@@ -9,13 +9,14 @@
 #include <string_view>
 #include <vector>
 
+#include "core/export.hpp"
 #include "core/types.hpp"
 
 namespace chess {
 
 inline constexpr std::string_view StartFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-class Position {
+class CHESS_CORE_API Position {
 public:
     Position() = default;  // empty board, White to move
 

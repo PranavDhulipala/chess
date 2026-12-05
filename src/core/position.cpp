@@ -5,6 +5,8 @@
 #include <sstream>
 #include <utility>
 
+#include "core/validate.hpp"
+
 namespace chess {
 
 namespace {
@@ -44,6 +46,7 @@ constexpr int rights_lost(Square s) {
 Position Position::start() { return *from_fen(StartFen); }
 
 std::expected<Position, std::string> Position::from_fen(std::string_view fen) {
+    if (auto ok = check_fen_text(fen); !ok) return std::unexpected(ok.error());  // track 3: limits first
     std::istringstream in{std::string(fen)};
     std::string placement, side, castling = "-", en_passant = "-";
     int halfmove = 0, fullmove = 1;
@@ -105,6 +108,7 @@ std::expected<Position, std::string> Position::from_fen(std::string_view fen) {
     if (white_kings != 1 || black_kings != 1) return std::unexpected("each side needs exactly one king");
     if (pos.is_attacked(pos.king_square(~pos.side_), pos.side_))
         return std::unexpected("the side not to move is in check");
+    if (auto ok = check_position(pos); !ok) return std::unexpected(ok.error());  // track 3
     return pos;
 }
 
