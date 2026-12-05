@@ -11,6 +11,17 @@ target_link_libraries(chess_async PUBLIC chess_engine)
 # chess_asio_engine: the engine client rewritten on standalone Asio with
 # co_await. Optional: built only when Asio is installed (vcpkg: asio).
 find_package(asio CONFIG QUIET)
+if(NOT asio_FOUND)
+    # Distro packages (Ubuntu: libasio-dev) ship only the header, no CMake config.
+    find_path(ASIO_INCLUDE_DIR asio.hpp)
+    if(ASIO_INCLUDE_DIR)
+        add_library(asio::asio INTERFACE IMPORTED)
+        target_include_directories(asio::asio INTERFACE "${ASIO_INCLUDE_DIR}")
+        find_package(Threads REQUIRED)
+        target_link_libraries(asio::asio INTERFACE Threads::Threads)
+        set(asio_FOUND ON)
+    endif()
+endif()
 if(asio_FOUND)
     add_library(chess_asio_engine
         async_process.cpp
