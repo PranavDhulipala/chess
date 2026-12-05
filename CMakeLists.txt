@@ -176,6 +176,29 @@ chess_test(app_tests track7
 
 # Track 12: persistence (chess_storage, chess_db, storage_tests); needs SQLite.
 add_subdirectory(src/storage)
+# Track 8: networking (chess_net, chess_server, chess_client); needs Asio,
+# OpenSSL, nlohmann-json and chess_storage. The gRPC parts need gRPC (Linux).
+add_subdirectory(src/net)
+if(CHESSCPP_HAS_NET)
+    find_package(OpenSSL REQUIRED)  # the tests make their certificates with it
+    chess_test(net_tests track8
+        tests/net_codec_tests.cpp
+        tests/net_service_tests.cpp
+        tests/net_server_tests.cpp
+        tests/net_misc_tests.cpp)
+    target_link_libraries(net_tests PRIVATE chess_net OpenSSL::SSL OpenSSL::Crypto)
+    if(MSVC)
+        target_compile_options(net_tests PRIVATE /bigobj)
+    endif()
+    if(CHESSCPP_HAS_PROTOBUF)
+        target_link_libraries(net_tests PRIVATE chess_net_proto)
+        target_compile_definitions(net_tests PRIVATE CHESSCPP_HAS_PROTOBUF=1)
+    endif()
+    if(CHESSCPP_HAS_GRPC)
+        chess_test(grpc_tests track8 tests/net_grpc_tests.cpp)
+        target_link_libraries(grpc_tests PRIVATE chess_grpc_analysis)
+    endif()
+endif()
 chess_test(language_tests track1 tests/language_tests.cpp tests/pgn_tests.cpp)
 chess_test(memory_tests track2 tests/memory_tests.cpp)
 

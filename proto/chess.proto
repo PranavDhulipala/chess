@@ -1,0 +1,63 @@
+// Track 8: the game protocol, schema-first. The same messages as
+// src/net/protocol.hpp (same names, same field names), so one generic
+// converter (src/net/proto_codec.cpp) maps between the two by reflection.
+//
+// Compare with the hand-rolled binary codec: protobuf tags every field
+// (field number + wire type), so a decoder can skip fields it does not know.
+// That is what buys schema evolution; our codec instead versions the whole
+// payload. Field numbers are forever: never reuse one, add new ones instead.
+
+syntax = "proto3";
+
+package chesscpp.net.v1;
+
+message Hello { uint32 version = 1; string client = 2; }
+message Welcome { uint32 version = 1; string server = 2; }
+message Register { string user = 1; string password = 2; }
+message Login { string user = 1; string password = 2; }
+message LoginOk { string user = 1; string token = 2; uint32 expires_in_s = 3; }
+message Resume { string token = 1; }
+message Ok {}
+message Error { uint32 code = 1; string message = 2; }
+message Challenge { string opponent = 1; }
+message GameState {
+  uint64 game_id = 1;
+  string white = 2;
+  string black = 3;
+  string fen = 4;
+  repeated string moves = 5;
+  string result = 6;
+}
+message Move { uint64 game_id = 1; string uci = 2; string key = 3; }
+message MoveOk { uint64 game_id = 1; uint32 ply = 2; string fen = 3; bool duplicate = 4; }
+message MovePlayed { uint64 game_id = 1; uint32 ply = 2; string uci = 3; string fen = 4; string result = 5; }
+message Resign { uint64 game_id = 1; }
+message GameOver { uint64 game_id = 1; string result = 2; string reason = 3; int64 archive_id = 4; }
+message Ping { uint64 nonce = 1; }
+message Pong { uint64 nonce = 1; }
+
+// The oneof field names are the protocol's type names; the field number is
+// the type id + 2.
+message Envelope {
+  uint32 version = 1;
+  uint32 request_id = 2;
+  oneof body {
+    Hello hello = 3;
+    Welcome welcome = 4;
+    Register register = 5;
+    Login login = 6;
+    LoginOk login_ok = 7;
+    Resume resume = 8;
+    Ok ok = 9;
+    Error error = 10;
+    Challenge challenge = 11;
+    GameState game_state = 12;
+    Move move = 13;
+    MoveOk move_ok = 14;
+    MovePlayed move_played = 15;
+    Resign resign = 16;
+    GameOver game_over = 17;
+    Ping ping = 18;
+    Pong pong = 19;
+  }
+}
