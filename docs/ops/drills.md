@@ -48,19 +48,24 @@ example `cp deploy/flags.db-slow.json deploy/flags.json`, and watch Grafana.
 **Question:** what does a slow database do to move latency? Which signal
 shows the cause, not only the symptom?
 
-| Watch | Expect |
+| Watch | Expect (measured: `docs/ops/postmortems/2026-12-05-slow-db-drill.md`) |
 |---|---|
-| `chess_db_latency_seconds{op}` | p99 jumps to about 250 ms for every operation |
-| `chess_move_latency_seconds` | most moves stay fast, but moves that **end a game** take 250 ms or more |
-| `chess_move_latency_seconds` (others) | moves in **other** games, handled while a game is being stored, also slow down (see below) |
-| `/api/ready` | stays 200, but the `db` check's `latency_ms` shows the delay |
-| log | `"db slow"` warnings with `op` and `ms`, carrying the trace id of the move that caused them |
+| `chess_db_latency_seconds{op}` | about 250 ms for **every** operation: `add_game`, the outbox (`pending_events`, `mark_dispatched`), the readiness check (`stats`) |
+| `chess_load` output | moves/s falls by most of its value (384 to 55 in the reference run); client p99 jumps to about 250 ms |
+| `chess_move_latency_seconds` | **barely moves.** It times the handler, and the moves wait *before* it |
+| `/api/ready` | stays 200, but the `db` check's `latency_ms` grows to seconds |
+| log | `"db slow"` warnings with `op` and `ms`, each carrying a trace id |
 
-**What to learn:** `GameService::finish()` stores the game while holding the
-service mutex. Every other request (every move in every game) waits for
-the database. One slow dependency on a lock that everyone shares is a
-classic cause of tail latency. The postmortem
-(`docs/ops/postmortems/2026-12-05-slow-db-drill.md`) has the numbers.
+**What to learn:** the database is called on the server's I/O thread and
+under the service mutex: when a game is stored, by the outbox poller, and
+by the readiness check. While one call waits, every request in every game
+waits too. One slow dependency on a lock that everyone shares is a classic
+cause of tail latency.
+
+The second lesson is about measurement. The server's own latency
+histogram misses all of it, so the paging alert stays silent. Only the
+client's view (`chess_load`, a synthetic probe) shows what players feel.
+The postmortem has the numbers and the follow-ups.
 
 **Stop:** `{"fault.db_latency_ms": 0}`. Latency recovers within one poll
 interval.

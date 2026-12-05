@@ -408,7 +408,7 @@ Read `docs/api/chess_core.md`, `docs/api/versioning.md` and the ADRs in
    4. Compare two git revisions, as shown in `docs/api/versioning.md` §6.
       Write it up in `docs/labs/track12.md`.
 2. **Saturation** (Linux, `docs/labs/track12-ops.md`). Pin the server to
-   one core (`taskset -c 0 chess_server --threads 1 --pbkdf2-iterations 1000 --log-level warn`)
+   one core (`taskset -c 0 chess_server --threads 1 --pbkdf2-iterations 1000 --rate-per-second 1000000 --log-level warn`)
    and run `chess_load --games N --duration 20` with N = 1, 2, 4, … up to
    256, on the other cores.
    - Plot moves/s and p99 against N. Where does throughput stop growing?
