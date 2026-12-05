@@ -1,0 +1,56 @@
+# The ChessCpp course
+
+A Udacity-style course: each track gives you a working project with some
+parts removed, clear instructions for what to build, tests that tell you
+when you're done, and the reference solution for when you're stuck.
+
+## How it works
+
+The repository is the **finished, reference solution**: build it and play.
+Every piece of code that is an exercise is wrapped in markers:
+
+```cpp
+// BEGIN SOLUTION(track4): Wait for room, push, wake one consumer.
+not_full_.wait(lock, [&] { return closed_ || items_.size() < capacity_; });
+...
+// STUB return false;
+// END SOLUTION
+```
+
+To start a track, generate a starter copy where those blocks are replaced by
+`// TODO(track4): ...` and a stub that still compiles:
+
+```text
+python tools/make_exercise.py --list                         # every exercise, by track
+python tools/make_exercise.py --track 4 --out ../track4      # starter for track 4
+```
+
+Then, in the starter copy:
+
+1. Read `course/trackNN.md`: goals, background, steps, hints.
+2. Build and run the tests. The track's tests fail.
+3. Fill in the TODOs one step at a time until the tests pass.
+4. Do the track's lab(s) and write the short write-up it asks for.
+5. Compare with the solution: `git diff --no-index ../track4/src src`
+   from the solution checkout, or just open the same file here.
+
+Tracks keep the solutions of the *other* tracks, so you can do them in any
+order, but the roadmap order builds up best.
+
+## Tracks
+
+| Track | Guide | Status |
+|---|---|---|
+| 0. Rules core | (baseline, read the code) | ✅ |
+| 4. Threads: engine client | [track04.md](track04.md) | ✅ |
+| 7. Qt app | [track07.md](track07.md) | ✅ first version |
+
+The rest follow [ROADMAP.md](../ROADMAP.md) and are added track by track.
+
+## Test labels
+
+Each test target carries the track it belongs to, so you can run just one:
+
+```text
+ctest --preset release -L track4
+```

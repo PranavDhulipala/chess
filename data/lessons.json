@@ -1,0 +1,287 @@
+[
+  {
+    "category": "Special moves",
+    "name": "Castling (kingside)",
+    "fen": "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5",
+    "learner": "white",
+    "line": [
+      "e1g1"
+    ],
+    "goal": "line",
+    "text": "Castling moves your king two squares toward a rook, and the rook jumps over to the king’s other side. It tucks the king away safely and brings the rook into play. <b>Castle kingside:</b> drag your king two squares to the right.",
+    "done": "That’s <b>O-O</b>. You may castle only if neither the king nor that rook has moved, nothing stands between them, and the king is not in check, does not pass through an attacked square and does not land on one."
+  },
+  {
+    "category": "Special moves",
+    "name": "Castling (queenside)",
+    "fen": "rn1qkb1r/ppp1pppp/5n2/3p1b2/3P1B2/2N5/PPPQPPPP/R3KBNR w KQkq - 4 4",
+    "learner": "white",
+    "line": [
+      "e1c1"
+    ],
+    "goal": "line",
+    "text": "Now castle <b>queenside</b>: drag your king two squares to the left, toward the a1 rook.",
+    "done": "That’s <b>O-O-O</b>. The rook lands on d1, right beside the king, already on a useful central file."
+  },
+  {
+    "category": "Special moves",
+    "name": "En passant",
+    "fen": "rnbqkbnr/ppp2ppp/4p3/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+    "learner": "white",
+    "line": [
+      "e5d6"
+    ],
+    "goal": "line",
+    "text": "Black just pushed a pawn two squares, d7 to d5, landing right beside your pawn on e5. For this one move only, you may capture it <i>as if it had moved just one square</i>. Capture <b>en passant</b>: move your e5 pawn diagonally to d6.",
+    "done": "<b>exd6</b>, “en passant” (French for “in passing”). The pawn on d5 is removed. You must do it immediately, or the chance is gone."
+  },
+  {
+    "category": "Special moves",
+    "name": "Promotion",
+    "fen": "8/4P3/8/8/8/2k5/8/4K3 w - - 0 1",
+    "learner": "white",
+    "line": [
+      "e7e8q"
+    ],
+    "goal": "line",
+    "text": "A pawn that reaches the last row turns into a queen, rook, bishop or knight: your choice. Push the pawn to e8 and choose the <b>queen</b>.",
+    "done": "<b>e8=Q</b>. Almost always you pick a queen, the strongest piece. Now you have K+Q vs K, which is an easy win."
+  },
+  {
+    "category": "Special moves",
+    "name": "Underpromotion",
+    "fen": "8/2q1P1k1/8/8/8/8/P7/K7 w - - 0 1",
+    "learner": "white",
+    "line": [
+      "e7e8n"
+    ],
+    "goal": "line",
+    "text": "Sometimes a queen is <i>not</i> best. Promote the e-pawn, but pick the piece that attacks the black king <b>and</b> the black queen at the same time.",
+    "done": "<b>e8=N+</b>! The new knight gives check and attacks the queen on c7 (a fork). After the king moves, you take the queen. A new queen could not have done that."
+  },
+  {
+    "category": "Tactics",
+    "name": "Fork (knight)",
+    "fen": "r3k3/pp3ppp/8/1N6/8/8/PP3PPP/4K3 w - - 0 1",
+    "learner": "white",
+    "line": [
+      "b5c7"
+    ],
+    "goal": "line",
+    "text": "A <b>fork</b> is one piece attacking two things at once. Find the knight move that attacks the king <b>and</b> the rook.",
+    "done": "<b>Nc7+</b>. The king must move, and then the knight takes the rook on a8. Knights are the best forking pieces because their L-shaped jump can’t be blocked."
+  },
+  {
+    "category": "Tactics",
+    "name": "Fork (pawn)",
+    "fen": "4k2r/pp3ppp/2n1n3/8/3P4/8/PP3PPP/R3K2R w KQk - 0 1",
+    "learner": "white",
+    "line": [
+      "d4d5"
+    ],
+    "goal": "line",
+    "text": "Even a humble pawn can fork. Push a pawn so it attacks both black knights.",
+    "done": "<b>d5</b>! The pawn attacks c6 and e6 at once. One knight escapes, and the pawn takes the other. A pawn for a knight is a great trade."
+  },
+  {
+    "category": "Tactics",
+    "name": "Pin",
+    "fen": "4k3/3q4/8/8/8/2N5/8/4KB2 w - - 0 1",
+    "learner": "white",
+    "line": [
+      "f1b5"
+    ],
+    "goal": "line",
+    "text": "A <b>pin</b> attacks a piece that can’t move away because something more valuable (here, the king) is behind it. Pin the black queen to its king with your bishop.",
+    "done": "<b>Bb5</b>. The queen can’t leave the diagonal because the king would be in check. The best Black can do is take the bishop (Qxb5), and then Nxb5 wins the queen for a bishop."
+  },
+  {
+    "category": "Tactics",
+    "name": "Skewer",
+    "fen": "8/8/8/q2k4/8/8/8/6KR w - - 0 1",
+    "learner": "white",
+    "line": [
+      "h1h5"
+    ],
+    "goal": "line",
+    "text": "A <b>skewer</b> is a reverse pin: attack the valuable piece first, and when it moves away, capture what was behind it. Check the king along the 5th row.",
+    "done": "<b>Rh5+</b>. The king must step off the row, and then Rxa5 wins the queen."
+  },
+  {
+    "category": "Tactics",
+    "name": "Discovered / double check",
+    "fen": "4k3/3q4/8/8/4N3/8/8/4RK2 w - - 0 1",
+    "learner": "white",
+    "line": [
+      "e4f6"
+    ],
+    "goal": "line",
+    "text": "Your knight is blocking your rook’s attack on the king. Moving the knight “discovers” a check from the rook. Find the knight move that <b>also</b> gives check and attacks the queen.",
+    "done": "<b>Nf6+</b> is a <b>double check</b>: both the rook and the knight attack the king. Against a double check the king must move, because nothing can block or capture both. Then Nxd7 wins the queen."
+  },
+  {
+    "category": "Checkmates",
+    "name": "Back-rank mate",
+    "fen": "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+    "learner": "white",
+    "line": [],
+    "goal": "mate",
+    "text": "Black’s king is trapped behind its own pawns. <b>Checkmate in one move.</b>",
+    "done": "<b>Rd8#</b>, the classic <b>back-rank mate</b>. Tip: in your own games, give your king an escape square (for example a pawn move like h3) so this can’t happen to you."
+  },
+  {
+    "category": "Checkmates",
+    "name": "Smothered mate",
+    "fen": "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1",
+    "learner": "white",
+    "line": [],
+    "goal": "mate",
+    "text": "The black king is surrounded by its own pieces. Find the knight <b>checkmate in one</b>.",
+    "done": "<b>Nf7#</b>, a <b>smothered mate</b>. The king is “smothered” by its own rook and pawns, and only a knight can deliver this mate."
+  },
+  {
+    "category": "Checkmates",
+    "name": "Ladder mate (two rooks)",
+    "fen": "6k1/R7/8/8/8/8/8/1R4K1 w - - 0 1",
+    "learner": "white",
+    "line": [],
+    "goal": "mate",
+    "text": "One rook already cuts the king off on the 7th row. Use the other rook to <b>checkmate in one</b>.",
+    "done": "<b>Rb8#</b>, the <b>ladder</b> (or “lawnmower”) mate. The rooks take turns pushing the king to the edge, one row at a time."
+  },
+  {
+    "category": "Checkmates",
+    "name": "King and queen mate",
+    "fen": "7k/8/6K1/8/8/8/8/1Q6 w - - 0 1",
+    "learner": "white",
+    "line": [],
+    "goal": "mate",
+    "text": "Your king guards the squares in front of the black king. Use the queen to <b>checkmate in one</b>.",
+    "done": "<b>Qb8#</b>. The king covers g7 and h7, and the queen checks along the back row and covers g8. This king-plus-queen teamwork is how every K+Q vs K ending is won. Watch out for stalemate: Qf7?? would leave Black with no legal moves and no check, which is only a draw."
+  },
+  {
+    "category": "Checkmates",
+    "name": "Scholar’s mate",
+    "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+    "learner": "white",
+    "line": [],
+    "goal": "mate",
+    "text": "After 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6??, Black forgot to defend f7. <b>Checkmate in one.</b>",
+    "done": "<b>Qxf7#</b>, the famous <b>Scholar’s mate</b>. The f7 pawn is protected only by the king. As Black, defend it (for example 3...g6 or 3...Qe7)."
+  },
+  {
+    "category": "Checkmates",
+    "name": "Fool’s mate (as Black)",
+    "fen": "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+    "learner": "black",
+    "line": [],
+    "goal": "mate",
+    "text": "White played 1.f3 e5 2.g4??, which opens the diagonal to their king. <b>Checkmate in one</b> with Black.",
+    "done": "<b>Qh4#</b>, the <b>Fool’s mate</b>, the fastest possible checkmate. The lesson: don’t weaken the pawns in front of your king early."
+  },
+  {
+    "category": "Openings",
+    "name": "Italian Game",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "learner": "white",
+    "line": [
+      "e2e4",
+      "e7e5",
+      "g1f3",
+      "b8c6",
+      "f1c4"
+    ],
+    "goal": "line",
+    "text": "Play <b>1.e4 e5 2.Nf3 Nc6 3.Bc4</b>. Make White’s moves; Black answers automatically.",
+    "done": "This is the <b>Italian Game</b>. White grabs the centre, develops a knight that attacks e5, and aims the bishop at f7, Black’s weakest square. Next, castle and play c3 and d4."
+  },
+  {
+    "category": "Openings",
+    "name": "Ruy Lopez (Spanish)",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "learner": "white",
+    "line": [
+      "e2e4",
+      "e7e5",
+      "g1f3",
+      "b8c6",
+      "f1b5"
+    ],
+    "goal": "line",
+    "text": "Play <b>1.e4 e5 2.Nf3 Nc6 3.Bb5</b>.",
+    "done": "The <b>Ruy Lopez</b>, one of the oldest and most respected openings. The bishop pressures the knight that defends e5. Black usually answers 3...a6."
+  },
+  {
+    "category": "Openings",
+    "name": "Queen’s Gambit",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "learner": "white",
+    "line": [
+      "d2d4",
+      "d7d5",
+      "c2c4"
+    ],
+    "goal": "line",
+    "text": "Play <b>1.d4 d5 2.c4</b>.",
+    "done": "The <b>Queen’s Gambit</b>. White offers the c-pawn to pull Black’s d5 pawn away from the centre. If Black takes (2...dxc4), White can usually win the pawn back and keeps a strong centre."
+  },
+  {
+    "category": "Openings",
+    "name": "London System",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "learner": "white",
+    "line": [
+      "d2d4",
+      "d7d5",
+      "c1f4",
+      "g8f6",
+      "e2e3"
+    ],
+    "goal": "line",
+    "text": "Play <b>1.d4 d5 2.Bf4 Nf6 3.e3</b>.",
+    "done": "The <b>London System</b>. The bishop comes out <i>before</i> e3 locks it in. Then build with Nf3, Bd3, c3, Nbd2 and castle. It’s easy to learn because you can play nearly the same setup against anything."
+  },
+  {
+    "category": "Openings",
+    "name": "Sicilian Defense",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "learner": "black",
+    "line": [
+      "e2e4",
+      "c7c5"
+    ],
+    "goal": "line",
+    "text": "You are Black. After White’s 1.e4, play <b>1...c5</b>.",
+    "done": "The <b>Sicilian Defense</b>, Black’s most popular reply to 1.e4. Instead of copying White, Black fights for d4 from the side and creates an unbalanced game."
+  },
+  {
+    "category": "Openings",
+    "name": "French Defense",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "learner": "black",
+    "line": [
+      "e2e4",
+      "e7e6",
+      "d2d4",
+      "d7d5"
+    ],
+    "goal": "line",
+    "text": "You are Black. Play <b>1...e6</b>, and after 2.d4, <b>2...d5</b>.",
+    "done": "The <b>French Defense</b>. Black builds a solid pawn chain and challenges e4 right away. The trade-off: the c8 bishop is often hemmed in behind the e6 pawn."
+  },
+  {
+    "category": "Openings",
+    "name": "Caro-Kann Defense",
+    "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "learner": "black",
+    "line": [
+      "e2e4",
+      "c7c6",
+      "d2d4",
+      "d7d5"
+    ],
+    "goal": "line",
+    "text": "You are Black. Play <b>1...c6</b>, and after 2.d4, <b>2...d5</b>.",
+    "done": "The <b>Caro-Kann</b>. Like the French, Black challenges e4 with ...d5, but keeps the c8 bishop free to come out to f5 or g4. It’s very solid."
+  }
+]

@@ -1,15 +1,32 @@
-cmake_minimum_required(VERSION 3.24)
-project(ChessCpp VERSION 0.1 LANGUAGES CXX)
+﻿cmake_minimum_required(VERSION 3.24)
+project(ChessCpp VERSION 0.2 LANGUAGES CXX)
 
 # Modern C++: C++23, no compiler-specific extensions.
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(CHESSCPP_BUILD_APP "Build the Qt 6 desktop app (needs Qt 6)" ON)
+set(CHESSCPP_STOCKFISH "" CACHE FILEPATH
+    "Optional: a Stockfish executable to copy next to the app and to use in tests")
+
+# Warnings for our own targets (not for third-party code).
+add_library(chess_warnings INTERFACE)
+if(MSVC)
+    # /W4: high warning level, /permissive-: strict standard conformance,
+    # /utf-8: source files are UTF-8
+    target_compile_options(chess_warnings INTERFACE /W4 /permissive- /utf-8)
+    # std::getenv is fine for us; MSVC would rather we used _dupenv_s.
+    target_compile_definitions(chess_warnings INTERFACE _CRT_SECURE_NO_WARNINGS)
+else()
+    target_compile_options(chess_warnings INTERFACE -Wall -Wextra -Wpedantic)
+endif()
+
 # ---------------------------------------------------------------------------
+# Libraries. Dependencies only point "inward":  ui -> app -> engine -> core
+# ---------------------------------------------------------------------------
+
 # chess_core: the rules of chess. No UI, no engine, no dependencies.
-# Everything else (console tools, the Qt app) builds on top of this.
-# ---------------------------------------------------------------------------
 add_library(chess_core
     src/core/types.cpp
     src/core/position.cpp
@@ -18,21 +35,58 @@ add_library(chess_core
     src/core/perft.cpp
 )
 target_include_directories(chess_core PUBLIC src)
+target_link_libraries(chess_core PUBLIC chess_warnings)
 
-if(MSVC)
-    # /W4: high warning level, /permissive-: strict standard conformance,
-    # /utf-8: source files are UTF-8
-    target_compile_options(chess_core PUBLIC /W4 /permissive- /utf-8)
-else()
-    target_compile_options(chess_core PUBLIC -Wall -Wextra -Wpedantic)
-endif()
+# chess_engine: talking to engines (UCI over pipes), threads and queues.
+find_package(Threads REQUIRED)
+add_library(chess_engine
+    src/platform/process.cpp
+    src/engine/uci.cpp
+    src/engine/uci_engine.cpp
+)
+target_link_libraries(chess_engine PUBLIC chess_core Threads::Threads)
 
-# Console tool: count positions ("perft") and show them per first move.
+# chess_app: application logic without any UI (coach, levels, lessons).
+add_library(chess_app
+    src/app/coach.cpp
+)
+target_link_libraries(chess_app PUBLIC chess_engine)
+
+# ---------------------------------------------------------------------------
+# Command-line tools
+# ---------------------------------------------------------------------------
 add_executable(chess_perft apps/perft_cli.cpp)
 target_link_libraries(chess_perft PRIVATE chess_core)
 
-# Unit tests (tiny self-made test harness, no external framework).
+# ---------------------------------------------------------------------------
+# Tests. Each test program is labelled with its track: ctest -L track4
+# ---------------------------------------------------------------------------
 enable_testing()
-add_executable(chess_tests tests/core_tests.cpp)
-target_link_libraries(chess_tests PRIVATE chess_core)
-add_test(NAME chess_tests COMMAND chess_tests)
+
+function(chess_test name track)
+    add_executable(${name} ${ARGN})
+    target_include_directories(${name} PRIVATE tests)
+    target_link_libraries(${name} PRIVATE chess_app)
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES LABELS ${track} TIMEOUT 120)
+    if(CHESSCPP_STOCKFISH)
+        set_tests_properties(${name} PROPERTIES ENVIRONMENT "CHESSCPP_STOCKFISH=${CHESSCPP_STOCKFISH}")
+    endif()
+endfunction()
+
+chess_test(chess_tests track0 tests/core_tests.cpp)
+chess_test(engine_tests track4 tests/engine_tests.cpp)
+chess_test(app_tests track7 tests/app_tests.cpp)
+
+# ---------------------------------------------------------------------------
+# The Qt 6 desktop app
+# ---------------------------------------------------------------------------
+if(CHESSCPP_BUILD_APP)
+    find_package(Qt6 6.5 QUIET COMPONENTS Widgets)
+    if(NOT Qt6_FOUND)
+        message(WARNING "Qt 6 not found: skipping the desktop app. "
+                        "Set CMAKE_PREFIX_PATH to your Qt install, or -DCHESSCPP_BUILD_APP=OFF.")
+    else()
+        add_subdirectory(src/ui)
+    endif()
+endif()

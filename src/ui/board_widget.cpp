@@ -1,0 +1,295 @@
+﻿#include "ui/board_widget.hpp"
+
+#include <QFont>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+
+#include <algorithm>
+
+using namespace chess;
+
+namespace {
+
+const QColor LightSquare(240, 217, 181);
+const QColor DarkSquare(181, 136, 99);
+const QColor LastMoveTint(205, 210, 106, 150);
+const QColor SelectedTint(20, 85, 30, 110);
+const QColor HintTint(80, 140, 255, 120);
+const QColor CheckTint(230, 40, 40, 150);
+
+// Solid chess glyphs; white pieces are drawn filled white with a dark outline.
+QString glyph(PieceType t) {
+    switch (t) {
+        case PieceType::King: return QStringLiteral("♚");
+        case PieceType::Queen: return QStringLiteral("♛");
+        case PieceType::Rook: return QStringLiteral("♜");
+        case PieceType::Bishop: return QStringLiteral("♝");
+        case PieceType::Knight: return QStringLiteral("♞");
+        case PieceType::Pawn: return QStringLiteral("♟");
+        case PieceType::None: break;
+    }
+    return {};
+}
+
+QFont pieceFont(qreal pixelSize) {
+    QFont f;
+    f.setFamilies({"Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2", "FreeSerif"});
+    f.setPixelSize(std::max(1, static_cast<int>(pixelSize)));
+    return f;
+}
+
+}  // namespace
+
+BoardWidget::BoardWidget(QWidget* parent) : QWidget(parent) {
+    setMinimumSize(320, 320);
+    setMouseTracking(true);
+    QSizePolicy sp(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    sp.setHeightForWidth(true);
+    setSizePolicy(sp);
+}
+
+void BoardWidget::setPosition(const Position& pos) {
+    position_ = pos;
+    for (Square s = 0; s < 64; ++s) pieces_[static_cast<std::size_t>(s)] = pos.at(s);
+    legal_ = pos.legal_moves();
+    selected_.reset();
+    dragging_ = false;
+    update();
+}
+
+void BoardWidget::setPieces(const std::array<Piece, 64>& pieces) {
+    position_.reset();
+    legal_.clear();
+    pieces_ = pieces;
+    selected_.reset();
+    update();
+}
+
+void BoardWidget::setFlipped(bool flipped) {
+    flipped_ = flipped;
+    update();
+}
+
+void BoardWidget::setLastMove(std::optional<Move> m) {
+    last_move_ = m;
+    update();
+}
+
+void BoardWidget::setHints(std::vector<Square> squares) {
+    if (squares == hints_) return;
+    hints_ = std::move(squares);
+    update();
+}
+
+void BoardWidget::setMovableColor(std::optional<Color> c) {
+    movable_ = c;
+    if (!c) {
+        selected_.reset();
+        dragging_ = false;
+    }
+    update();
+}
+
+void BoardWidget::setEditMode(bool on) {
+    edit_mode_ = on;
+    selected_.reset();
+    update();
+}
+
+QRectF BoardWidget::boardRect() const {
+    const qreal side = std::min(width(), height());
+    return {(width() - side) / 2.0, (height() - side) / 2.0, side, side};
+}
+
+QRectF BoardWidget::squareRect(Square s) const {
+    const QRectF b = boardRect();
+    const qreal size = b.width() / 8.0;
+    const int col = flipped_ ? 7 - file_of(s) : file_of(s);
+    const int row = flipped_ ? rank_of(s) : 7 - rank_of(s);
+    return {b.left() + col * size, b.top() + row * size, size, size};
+}
+
+std::optional<Square> BoardWidget::squareAt(QPointF p) const {
+    const QRectF b = boardRect();
+    if (!b.contains(p)) return std::nullopt;
+    const qreal size = b.width() / 8.0;
+    const int col = std::clamp(static_cast<int>((p.x() - b.left()) / size), 0, 7);
+    const int row = std::clamp(static_cast<int>((p.y() - b.top()) / size), 0, 7);
+    const int file = flipped_ ? 7 - col : col;
+    const int rank = flipped_ ? row : 7 - row;
+    return make_square(file, rank);
+}
+
+void BoardWidget::drawPiece(QPainter& p, Piece piece, const QRectF& r) const {
+    if (piece.empty()) return;
+    QPainterPath path;
+    path.addText(0, 0, pieceFont(r.height() * 0.8), glyph(piece.type));
+    const QRectF bounds = path.boundingRect();
+    path.translate(r.center() - bounds.center());
+    const bool white = piece.color == Color::White;
+    p.setPen(QPen(white ? QColor(30, 30, 30) : QColor(240, 240, 240, 90), std::max(1.0, r.height() * 0.025)));
+    p.setBrush(white ? QColor(255, 255, 255) : QColor(25, 25, 25));
+    p.drawPath(path);
+}
+
+void BoardWidget::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal size = boardRect().width() / 8.0;
+
+    // Squares and highlights.
+    std::optional<Square> check_square;
+    if (position_ && position_->in_check()) check_square = position_->king_square(position_->side_to_move());
+    for (Square s = 0; s < 64; ++s) {
+        const QRectF r = squareRect(s);
+        const bool light = (file_of(s) + rank_of(s)) % 2 == 1;
+        p.fillRect(r, light ? LightSquare : DarkSquare);
+        if (last_move_ && (s == last_move_->from || s == last_move_->to)) p.fillRect(r, LastMoveTint);
+        if (selected_ && s == *selected_) p.fillRect(r, SelectedTint);
+        if (std::ranges::find(hints_, s) != hints_.end()) p.fillRect(r, HintTint);
+        if (check_square && s == *check_square) {
+            QRadialGradient g(r.center(), r.width() * 0.6);
+            g.setColorAt(0, CheckTint);
+            g.setColorAt(1, Qt::transparent);
+            p.fillRect(r, g);
+        }
+    }
+
+    // Coordinates along the edges.
+    QFont coord;
+    coord.setPixelSize(std::max(8, static_cast<int>(size * 0.16)));
+    coord.setBold(true);
+    p.setFont(coord);
+    for (int i = 0; i < 8; ++i) {
+        const Square file_sq = make_square(flipped_ ? 7 - i : i, flipped_ ? 7 : 0);
+        const QRectF fr = squareRect(file_sq).adjusted(2, 0, -3, -1);
+        p.setPen((file_of(file_sq) + rank_of(file_sq)) % 2 ? DarkSquare : LightSquare);
+        p.drawText(fr, Qt::AlignRight | Qt::AlignBottom, QString(QChar('a' + file_of(file_sq))));
+        const Square rank_sq = make_square(flipped_ ? 7 : 0, flipped_ ? i : 7 - i);
+        const QRectF rr = squareRect(rank_sq).adjusted(3, 1, 0, 0);
+        p.setPen((file_of(rank_sq) + rank_of(rank_sq)) % 2 ? DarkSquare : LightSquare);
+        p.drawText(rr, Qt::AlignLeft | Qt::AlignTop, QString::number(rank_of(rank_sq) + 1));
+    }
+
+    // Pieces (the dragged one is drawn last, under the cursor).
+    for (Square s = 0; s < 64; ++s) {
+        if (dragging_ && drag_from_ && s == *drag_from_) continue;
+        drawPiece(p, pieces_[static_cast<std::size_t>(s)], squareRect(s));
+    }
+
+    // Dots on the squares the selected piece can move to.
+    if (selected_) {
+        p.setPen(Qt::NoPen);
+        for (const Move& m : legal_) {
+            if (m.from != *selected_) continue;
+            const QRectF r = squareRect(m.to);
+            if (!pieces_[static_cast<std::size_t>(m.to)].empty()) {
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor(20, 85, 30, 120), r.width() * 0.08));
+                p.drawEllipse(r.adjusted(r.width() * 0.06, r.width() * 0.06, -r.width() * 0.06, -r.width() * 0.06));
+                p.setPen(Qt::NoPen);
+            } else {
+                p.setBrush(QColor(20, 85, 30, 110));
+                p.drawEllipse(r.center(), r.width() * 0.15, r.width() * 0.15);
+            }
+        }
+    }
+
+    if (dragging_ && drag_from_) {
+        const QRectF r(drag_pos_.x() - size / 2, drag_pos_.y() - size / 2, size, size);
+        drawPiece(p, pieces_[static_cast<std::size_t>(*drag_from_)], r);
+    }
+}
+
+bool BoardWidget::canPick(Square s) const {
+    if (!position_ || !movable_ || position_->side_to_move() != *movable_) return false;
+    const Piece piece = pieces_[static_cast<std::size_t>(s)];
+    return !piece.empty() && piece.color == *movable_;
+}
+
+void BoardWidget::select(std::optional<Square> s) {
+    selected_ = s;
+    update();
+}
+
+void BoardWidget::mousePressEvent(QMouseEvent* e) {
+    const auto sq = squareAt(e->position());
+    if (!sq) return;
+    if (edit_mode_) {
+        emit squareClicked(*sq, e->button());
+        return;
+    }
+    if (e->button() != Qt::LeftButton) {
+        select(std::nullopt);
+        return;
+    }
+    if (selected_ && *selected_ != *sq && !canPick(*sq)) {
+        tryMove(*selected_, *sq, e->globalPosition().toPoint());  // second click of click-click
+        return;
+    }
+    if (canPick(*sq)) {
+        select(*sq);
+        drag_from_ = *sq;
+        drag_pos_ = e->position();
+        dragging_ = false;  // becomes a drag once the mouse moves a little
+    } else {
+        select(std::nullopt);
+    }
+}
+
+void BoardWidget::mouseMoveEvent(QMouseEvent* e) {
+    if (!drag_from_ || !(e->buttons() & Qt::LeftButton)) return;
+    if (!dragging_ && (e->position() - drag_pos_).manhattanLength() < 4) return;
+    dragging_ = true;
+    drag_pos_ = e->position();
+    update();
+}
+
+void BoardWidget::mouseReleaseEvent(QMouseEvent* e) {
+    if (!drag_from_) return;
+    const Square from = *drag_from_;
+    const bool was_dragging = dragging_;
+    drag_from_.reset();
+    dragging_ = false;
+    update();
+    if (!was_dragging) return;  // a plain click: keep the piece selected
+    const auto to = squareAt(e->position());
+    if (to && *to != from) tryMove(from, *to, e->globalPosition().toPoint());
+}
+
+void BoardWidget::tryMove(Square from, Square to, QPoint globalPos) {
+    std::vector<Move> candidates;
+    for (const Move& m : legal_) {
+        if (m.from == from && m.to == to) candidates.push_back(m);
+    }
+    if (candidates.empty()) {
+        select(canPick(to) ? std::optional(to) : std::nullopt);
+        return;
+    }
+    Move chosen = candidates.front();
+    if (candidates.size() > 1) {  // promotion: ask which piece
+        QMenu menu(this);
+        const std::pair<PieceType, const char*> options[] = {
+            {PieceType::Queen, "Queen"}, {PieceType::Rook, "Rook"}, {PieceType::Bishop, "Bishop"}, {PieceType::Knight, "Knight"}};
+        for (const auto& [type, name] : options) {
+            QAction* a = menu.addAction(glyph(type) + "  " + tr(name));
+            a->setData(static_cast<int>(type));
+            QFont f = menu.font();
+            f.setPointSize(f.pointSize() + 4);
+            a->setFont(f);
+        }
+        QAction* picked = menu.exec(globalPos);
+        if (!picked) {
+            select(std::nullopt);
+            return;
+        }
+        const auto type = static_cast<PieceType>(picked->data().toInt());
+        for (const Move& m : candidates) {
+            if (m.promotion == type) chosen = m;
+        }
+    }
+    select(std::nullopt);
+    emit moveChosen(chosen);
+}

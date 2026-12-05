@@ -1,0 +1,84 @@
+﻿// ChessCpp desktop app: finds Stockfish, starts three engine instances and
+// opens the main window.
+
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QSettings>
+#include <QStandardPaths>
+
+#include "engine/uci_engine.hpp"
+#include "ui/lesson_loader.hpp"
+#include "ui/main_window.hpp"
+
+namespace {
+
+// Where to look for Stockfish, in order.
+QString findStockfish() {
+    QSettings settings("ChessCpp", "ChessCpp");
+    const QString saved = settings.value("engine/path").toString();
+    if (!saved.isEmpty() && QFileInfo(saved).isExecutable()) return saved;
+    if (const QString env = qEnvironmentVariable("CHESSCPP_STOCKFISH"); !env.isEmpty() && QFileInfo(env).isExecutable()) return env;
+    const QDir here(QCoreApplication::applicationDirPath());
+    for (const QString& name : {QStringLiteral("engine/stockfish.exe"), QStringLiteral("engine/stockfish")}) {
+        if (QFileInfo(here.filePath(name)).isExecutable()) return here.filePath(name);
+    }
+    if (const QString onPath = QStandardPaths::findExecutable("stockfish"); !onPath.isEmpty()) return onPath;
+    // Ubuntu's package installs it into /usr/games, which is not always on PATH.
+    if (QFileInfo("/usr/games/stockfish").isExecutable()) return "/usr/games/stockfish";
+    return {};
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    QApplication app(argc, argv);
+    QApplication::setApplicationName("ChessCpp");
+
+    QString exe = findStockfish();
+    if (exe.isEmpty()) {
+        QMessageBox::information(nullptr, "ChessCpp",
+                                 "Stockfish was not found.\n\nDownload it from https://stockfishchess.org "
+                                 "(or: sudo apt install stockfish), then pick the program in the next window.");
+        exe = QFileDialog::getOpenFileName(nullptr, "Where is Stockfish?");
+        if (exe.isEmpty()) return 1;
+    }
+
+    const auto start = [&](int threads) { return chess::UciEngine::start({.exe = exe.toStdString(), .threads = threads}); };
+    const auto fail = [](const std::string& why) {
+        QMessageBox::critical(nullptr, "ChessCpp", QString("Could not start Stockfish:\n%1").arg(QString::fromStdString(why)));
+        QSettings("ChessCpp", "ChessCpp").remove("engine/path");  // ask again next time
+        return 1;
+    };
+    auto player = start(1);
+    if (!player) return fail(player.error());
+    auto coach = start(2);
+    if (!coach) return fail(coach.error());
+    auto analyst = start(2);
+    if (!analyst) return fail(analyst.error());
+    QSettings("ChessCpp", "ChessCpp").setValue("engine/path", exe);
+
+    auto lessons = loadLessons(":/data/lessons.json");
+    if (!lessons) QMessageBox::warning(nullptr, "ChessCpp", QString::fromStdString(lessons.error()));
+
+    MainWindow window(Engines{std::move(*player), std::move(*coach), std::move(*analyst)},
+                      lessons ? std::move(*lessons) : std::vector<chess::Lesson>{});
+    window.show();
+
+    // Smoke test: ChessCpp --screenshot out.png [--moves e2e4,g1f3] [--tab 1] [--lesson 3]
+    const QStringList args = QApplication::arguments();
+    const auto option = [&](const QString& name) {
+        const auto i = args.indexOf(name);
+        return i >= 0 && i + 1 < args.size() ? args[i + 1] : QString();
+    };
+    if (const QString shot = option("--screenshot"); !shot.isEmpty()) {
+        const QString moves = option("--moves");
+        window.runScript(moves.isEmpty() ? QStringList{} : moves.split(QLatin1Char(',')),
+                         option("--tab").isEmpty() ? -1 : option("--tab").toInt(),
+                         option("--lesson").isEmpty() ? -1 : option("--lesson").toInt(), args.contains("--rank"), shot);
+    }
+    return QApplication::exec();
+}

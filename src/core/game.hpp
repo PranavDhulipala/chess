@@ -29,6 +29,8 @@ public:
     const Position& position() const { return positions_.back(); }
     const Position& start_position() const { return positions_.front(); }
     std::span<const Move> moves() const { return moves_; }
+    // positions()[i] is the position before moves()[i]; the last one is the current position.
+    std::span<const Position> positions() const { return positions_; }
 
     // Each returns false (and changes nothing) if the move is not legal here.
     bool play(const Move& m);

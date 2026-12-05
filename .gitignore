@@ -3,3 +3,4 @@ build/
 .vscode/
 out/
 aqtinstall.log
+CMakeUserPresets.json
