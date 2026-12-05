@@ -63,11 +63,21 @@ target_link_libraries(chess_app PUBLIC chess_engine)
 # chess_async (+ chess_asio_engine if Asio is installed): track 5.
 add_subdirectory(src/async)
 
+# Track 9: our own engine (chess_search, chess_own_engine) and matches (chess_match_lib).
+add_subdirectory(src/search)
+add_subdirectory(src/match)
+
 # ---------------------------------------------------------------------------
 # Command-line tools
 # ---------------------------------------------------------------------------
 add_executable(chess_perft apps/perft_cli.cpp)
 target_link_libraries(chess_perft PRIVATE chess_core)
+
+# Track 9: our engine as a UCI program, and the match runner.
+add_executable(chesscpp_engine apps/chesscpp_engine.cpp)
+target_link_libraries(chesscpp_engine PRIVATE chess_search)
+add_executable(chess_match apps/chess_match.cpp)
+target_link_libraries(chess_match PRIVATE chess_match_lib chess_own_engine)
 
 # Labs: small programs with a bug on purpose, to catch with tools (docs/labs/).
 add_executable(lab_dangling_reference labs/track02/dangling_reference.cpp)
@@ -126,6 +136,10 @@ chess_test(app_tests track7
 add_subdirectory(src/storage)
 chess_test(language_tests track1 tests/language_tests.cpp tests/pgn_tests.cpp)
 chess_test(memory_tests track2 tests/memory_tests.cpp)
+chess_test(search_tests track9 tests/search_tests.cpp tests/match_tests.cpp)
+target_link_libraries(search_tests PRIVATE chess_own_engine chess_match_lib)
+target_compile_definitions(search_tests PRIVATE CHESSCPP_ENGINE_EXE="$<TARGET_FILE:chesscpp_engine>")
+add_dependencies(search_tests chesscpp_engine)
 
 # Microbenchmarks (Google Benchmark, optional: skipped if it isn't installed).
 add_subdirectory(benchmarks)
