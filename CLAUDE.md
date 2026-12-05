@@ -33,8 +33,9 @@ covers) and `course/README.md` (how the course works) before starting.
   `C:\Users\prana\ChessCpp\CMakeUserPresets.json`. Then
   `cmake --preset local`, `cmake --build --preset local`, `ctest --preset local`.
 - Libraries come from vcpkg in **classic mode** at `C:\Users\prana\vcpkg`
-  (installed: gtest, benchmark, asio, sqlite3, nlohmann-json, fmt; being built:
-  openssl, protobuf, grpc, libpqxx, prometheus-cpp, opentelemetry-cpp).
+  (installed: gtest, benchmark, asio, sqlite3, nlohmann-json, fmt, openssl,
+  libpqxx, prometheus-cpp, opentelemetry-cpp; protobuf/grpc do not build with
+  this MSVC, so gRPC work builds and runs on Linux only for now).
   **Do not run `vcpkg install` yourself** (concurrent installs corrupt it):
   if you need another library, say so in your report. spdlog does not build
   with this MSVC (17.4); write small things yourself instead.
@@ -46,8 +47,14 @@ covers) and `course/README.md` (how the course works) before starting.
   (tests read `CHESSCPP_STOCKFISH`).
 - Qt 6.8.3: `C:\Qt\6.8.3\msvc2022_64`. The app can screenshot itself for
   checks: `ChessCpp --screenshot out.png [--moves e2e4,g1f3] [--rank] [--tab N --lesson N]`.
-- Linux: WSL Ubuntu 24.04 (`wsl -d Ubuntu-24.04`) once installed; use the
-  `linux-gcc` presets inside it.
+- Linux: WSL Ubuntu 24.04 is installed (`wsl -d Ubuntu-24.04`, user `pranav`,
+  packages from `tools/setup-ubuntu.sh`: GCC 14, clang, CMake 3.28, Qt 6.4,
+  gRPC 1.51, gtest, benchmark, asio, sqlite, libpqxx, systemd, Stockfish at
+  `/usr/games/stockfish`). Build in the Linux filesystem, not `/mnt/c`:
+  `git clone /mnt/c/<worktree> ~/<name>`, then
+  `CHESSCPP_STOCKFISH=/usr/games/stockfish cmake --preset linux-gcc && cmake --build --preset linux-gcc -j && ctest --preset linux-gcc`.
+  Headless app check: `QT_QPA_PLATFORM=offscreen ./ChessCpp --screenshot out.png`.
+  `sudo` needs the user's password: never type it; ask the user for packages.
 
 ## Rules
 

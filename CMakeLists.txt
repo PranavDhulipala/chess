@@ -98,7 +98,7 @@ chess_test(app_tests track7 tests/app_tests.cpp)
 # The Qt 6 desktop app
 # ---------------------------------------------------------------------------
 if(CHESSCPP_BUILD_APP)
-    find_package(Qt6 6.5 QUIET COMPONENTS Widgets)
+    find_package(Qt6 6.4 QUIET COMPONENTS Widgets)
     if(NOT Qt6_FOUND)
         message(WARNING "Qt 6 not found: skipping the desktop app. "
                         "Set CMAKE_PREFIX_PATH to your Qt install, or -DCHESSCPP_BUILD_APP=OFF.")
