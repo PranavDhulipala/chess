@@ -10,6 +10,19 @@ option(CHESSCPP_BUILD_APP "Build the Qt 6 desktop app (needs Qt 6)" ON)
 set(CHESSCPP_STOCKFISH "" CACHE FILEPATH
     "Optional: a Stockfish executable to copy next to the app and to use in tests")
 
+# Track 10: link-time optimization for every target (Release builds benefit most).
+option(CHESSCPP_LTO "Build with link-time optimization (IPO/LTCG)" OFF)
+if(CHESSCPP_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _ipo_ok OUTPUT _ipo_msg LANGUAGES CXX)
+    if(_ipo_ok)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+        message(STATUS "CHESSCPP_LTO: link-time optimization enabled")
+    else()
+        message(WARNING "CHESSCPP_LTO: not supported by this toolchain: ${_ipo_msg}")
+    endif()
+endif()
+
 # Warnings for our own targets (not for third-party code).
 add_library(chess_warnings INTERFACE)
 if(MSVC)
@@ -126,6 +139,11 @@ chess_test(app_tests track7
 add_subdirectory(src/storage)
 chess_test(language_tests track1 tests/language_tests.cpp tests/pgn_tests.cpp)
 chess_test(memory_tests track2 tests/memory_tests.cpp)
+
+# Track 10: the NNUE evaluator (chess_nnue, optional CUDA backend, nnue_tests)
+# and the Python bindings (module `chesscpp`, if pybind11 is found).
+add_subdirectory(src/nnue)
+add_subdirectory(src/python)
 
 # Microbenchmarks (Google Benchmark, optional: skipped if it isn't installed).
 add_subdirectory(benchmarks)
