@@ -1,0 +1,19 @@
+# chessConfig.cmake: what find_package(chess) loads.
+#
+#   find_package(chess 0.2 CONFIG REQUIRED)
+#   target_link_libraries(my_app PRIVATE chess::core)
+#
+# Generated from cmake/chessConfig.cmake.in by configure_package_config_file.
+# @PACKAGE_INIT@ computes the install prefix from this file's location, so
+# the installed package can be moved (it is "relocatable").
+
+@PACKAGE_INIT@
+
+# chess::core has no dependencies: that is the point of the rules core. A
+# package whose targets link to others would call find_dependency() here,
+# e.g.  include(CMakeFindDependencyMacro)  find_dependency(Threads)
+
+include("${CMAKE_CURRENT_LIST_DIR}/chessTargets.cmake")
+
+set(chess_SHARED @CHESSCPP_SHARED@)
+check_required_components(chess)

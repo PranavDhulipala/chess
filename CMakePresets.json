@@ -10,12 +10,25 @@
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {
+      "name": "vs2022-shared",
+      "displayName": "Windows: Visual Studio 2022 (x64), chess_core as a DLL",
+      "inherits": "vs2022",
+      "binaryDir": "${sourceDir}/build/vs2022-shared",
+      "cacheVariables": { "CHESSCPP_SHARED": "ON" }
+    },
+    {
+      "name": "linux-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    },
+    {
       "name": "linux-gcc",
       "displayName": "Linux: GCC 14, Ninja, Release",
-      "generator": "Ninja",
+      "inherits": "linux-base",
       "binaryDir": "${sourceDir}/build/linux-gcc",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_CXX_COMPILER": "g++-14" },
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_CXX_COMPILER": "g++-14" }
     },
     {
       "name": "linux-gcc-debug",
@@ -23,13 +36,75 @@
       "inherits": "linux-gcc",
       "binaryDir": "${sourceDir}/build/linux-gcc-debug",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "linux-gcc-shared",
+      "displayName": "Linux: GCC 14, Release, chess_core as a shared library (.so)",
+      "inherits": "linux-gcc",
+      "binaryDir": "${sourceDir}/build/linux-gcc-shared",
+      "cacheVariables": { "CHESSCPP_SHARED": "ON" }
+    },
+    {
+      "name": "linux-gcc-asan",
+      "displayName": "Linux: GCC 14, AddressSanitizer + UndefinedBehaviorSanitizer",
+      "inherits": "linux-gcc",
+      "binaryDir": "${sourceDir}/build/linux-gcc-asan",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "CHESSCPP_SANITIZERS": "address;undefined" }
+    },
+    {
+      "name": "linux-gcc-tsan",
+      "displayName": "Linux: GCC 14, ThreadSanitizer",
+      "inherits": "linux-gcc",
+      "binaryDir": "${sourceDir}/build/linux-gcc-tsan",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "CHESSCPP_SANITIZERS": "thread" }
+    },
+    {
+      "name": "linux-gcc-coverage",
+      "displayName": "Linux: GCC 14, coverage (gcov / gcovr)",
+      "inherits": "linux-gcc",
+      "binaryDir": "${sourceDir}/build/linux-gcc-coverage",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CHESSCPP_COVERAGE": "ON" }
+    },
+    {
+      "name": "linux-clang",
+      "displayName": "Linux: Clang 19, Ninja, Release (Clang 18 cannot use libstdc++ 14's std::expected)",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build/linux-clang",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_CXX_COMPILER": "clang++-19" }
+    },
+    {
+      "name": "linux-clang-fuzz",
+      "displayName": "Linux: Clang 19, libFuzzer + ASan + UBSan",
+      "inherits": "linux-clang",
+      "binaryDir": "${sourceDir}/build/linux-clang-fuzz",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CHESSCPP_FUZZ": "ON",
+        "CHESSCPP_SANITIZERS": "address;undefined",
+        "CHESSCPP_BUILD_APP": "OFF"
+      }
+    },
+    {
+      "name": "linux-clang-tidy",
+      "displayName": "Linux: Clang 19 + clang-tidy on every file",
+      "inherits": "linux-clang",
+      "binaryDir": "${sourceDir}/build/linux-clang-tidy",
+      "cacheVariables": { "CHESSCPP_CLANG_TIDY": "ON", "CHESSCPP_BUILD_APP": "OFF" }
     }
   ],
   "buildPresets": [
     { "name": "release", "configurePreset": "vs2022", "configuration": "Release" },
     { "name": "debug", "configurePreset": "vs2022", "configuration": "Debug" },
+    { "name": "vs2022-shared", "configurePreset": "vs2022-shared", "configuration": "Release" },
     { "name": "linux-gcc", "configurePreset": "linux-gcc" },
-    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug" }
+    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug" },
+    { "name": "linux-gcc-shared", "configurePreset": "linux-gcc-shared" },
+    { "name": "linux-gcc-asan", "configurePreset": "linux-gcc-asan" },
+    { "name": "linux-gcc-tsan", "configurePreset": "linux-gcc-tsan" },
+    { "name": "linux-gcc-coverage", "configurePreset": "linux-gcc-coverage" },
+    { "name": "linux-clang", "configurePreset": "linux-clang" },
+    { "name": "linux-clang-fuzz", "configurePreset": "linux-clang-fuzz" },
+    { "name": "linux-clang-tidy", "configurePreset": "linux-clang-tidy" }
   ],
   "testPresets": [
     {
@@ -38,7 +113,38 @@
       "configuration": "Release",
       "output": { "outputOnFailure": true }
     },
+    {
+      "name": "vs2022-shared",
+      "configurePreset": "vs2022-shared",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
     { "name": "linux-gcc", "configurePreset": "linux-gcc", "output": { "outputOnFailure": true } },
-    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug", "output": { "outputOnFailure": true } }
+    { "name": "linux-gcc-debug", "configurePreset": "linux-gcc-debug", "output": { "outputOnFailure": true } },
+    { "name": "linux-gcc-shared", "configurePreset": "linux-gcc-shared", "output": { "outputOnFailure": true } },
+    {
+      "name": "linux-gcc-asan",
+      "configurePreset": "linux-gcc-asan",
+      "output": { "outputOnFailure": true },
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1:strict_string_checks=1",
+        "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
+      }
+    },
+    {
+      "name": "linux-gcc-tsan",
+      "configurePreset": "linux-gcc-tsan",
+      "output": { "outputOnFailure": true },
+      "environment": { "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1" }
+    },
+    { "name": "linux-gcc-coverage", "configurePreset": "linux-gcc-coverage", "output": { "outputOnFailure": true } },
+    { "name": "linux-clang", "configurePreset": "linux-clang", "output": { "outputOnFailure": true } },
+    {
+      "name": "linux-clang-fuzz",
+      "configurePreset": "linux-clang-fuzz",
+      "output": { "outputOnFailure": true },
+      "filter": { "include": { "label": "fuzz" } },
+      "environment": { "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1" }
+    }
   ]
 }

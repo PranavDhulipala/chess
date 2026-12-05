@@ -9,6 +9,19 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(CHESSCPP_BUILD_APP "Build the Qt 6 desktop app (needs Qt 6)" ON)
 set(CHESSCPP_STOCKFISH "" CACHE FILEPATH
     "Optional: a Stockfish executable to copy next to the app and to use in tests")
+option(CHESSCPP_SHARED "Build chess_core as a shared library (DLL / .so) instead of a static one" OFF)
+option(CHESSCPP_BUILD_LABS "Build the standalone labs in labs/ (track 3: ODR and ABI demos)" OFF)
+
+# Track 3: sanitizers, coverage, clang-tidy. Before any target is created.
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(ChessBuildOptions)
+include(GNUInstallDirs)
+
+if(CHESSCPP_SHARED)
+    # Windows finds DLLs next to the .exe (there is no rpath), so put every
+    # program and DLL in one folder; otherwise the tests could not start.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
 
 # Warnings for our own targets (not for third-party code).
 add_library(chess_warnings INTERFACE)
@@ -27,15 +40,39 @@ endif()
 # ---------------------------------------------------------------------------
 
 # chess_core: the rules of chess. No UI, no engine, no dependencies.
-add_library(chess_core
+# Static by default; -DCHESSCPP_SHARED=ON builds a DLL / .so (track 3).
+if(CHESSCPP_SHARED)
+    set(_chess_core_kind SHARED)
+else()
+    set(_chess_core_kind STATIC)
+endif()
+add_library(chess_core ${_chess_core_kind}
     src/core/types.cpp
     src/core/position.cpp
     src/core/notation.cpp
     src/core/game.cpp
     src/core/perft.cpp
+    src/core/check.cpp
+    src/core/validate.cpp
 )
-target_include_directories(chess_core PUBLIC src)
-target_link_libraries(chess_core PUBLIC chess_warnings)
+add_library(chess::core ALIAS chess_core)  # the same name users of the installed package see
+# Build tree: headers come from src/. Installed: from <prefix>/include.
+target_include_directories(chess_core PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_compile_features(chess_core PUBLIC cxx_std_23)
+# Our warning flags are for our own build only, not for users of the package.
+target_link_libraries(chess_core PUBLIC $<BUILD_INTERFACE:chess_warnings>)
+if(NOT CHESSCPP_SHARED)
+    target_compile_definitions(chess_core PUBLIC CHESS_CORE_STATIC)  # see src/core/export.hpp
+endif()
+set_target_properties(chess_core PROPERTIES
+    EXPORT_NAME core                 # chess::core when installed
+    CXX_VISIBILITY_PRESET hidden     # ELF: export only what CHESS_CORE_API marks
+    VISIBILITY_INLINES_HIDDEN ON
+    VERSION ${PROJECT_VERSION}       # libchess_core.so.0.2
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+    DEBUG_POSTFIX d)                 # Debug and Release libraries can be installed side by side
 
 # chess_engine: talking to engines (UCI over pipes), threads and queues.
 find_package(Threads REQUIRED)
@@ -51,6 +88,9 @@ add_library(chess_app
     src/app/coach.cpp
 )
 target_link_libraries(chess_app PUBLIC chess_engine)
+
+# Track 3: `cmake --install` support and the chessConfig.cmake package files.
+include(ChessInstall)
 
 # ---------------------------------------------------------------------------
 # Command-line tools
@@ -76,23 +116,89 @@ if(NOT GTest_FOUND)
 endif()
 include(GoogleTest)
 
-# chess_test(<name> <track label> <sources...>): a GoogleTest program whose
-# tests are registered one by one with CTest and labelled with their track.
+# chess_test(<name> <track label> [GMOCK] [TIMEOUT <seconds>] <sources...>): a
+# GoogleTest program whose tests are registered one by one with CTest,
+# labelled with their track, and killed after TIMEOUT seconds (default 60).
+# GMOCK: link gmock_main instead of gtest_main. (Never both: with vcpkg's
+# DLLs, gmock.dll carries its own copy of gtest, and tests registered in one
+# copy are invisible to the main() of the other. See docs/labs/track03.md.)
 function(chess_test name track)
-    add_executable(${name} ${ARGN})
+    cmake_parse_arguments(PARSE_ARGV 2 arg "GMOCK" "TIMEOUT" "")
+    if(NOT arg_TIMEOUT)
+        set(arg_TIMEOUT 60)
+    endif()
+    add_executable(${name} ${arg_UNPARSED_ARGUMENTS})
     target_include_directories(${name} PRIVATE tests)
-    target_link_libraries(${name} PRIVATE chess_app GTest::gtest_main)
+    if(arg_GMOCK)
+        target_link_libraries(${name} PRIVATE chess_app GTest::gmock_main)
+    else()
+        target_link_libraries(${name} PRIVATE chess_app GTest::gtest_main)
+    endif()
     set(_env "")
     if(CHESSCPP_STOCKFISH)
         set(_env "CHESSCPP_STOCKFISH=${CHESSCPP_STOCKFISH}")
     endif()
     gtest_discover_tests(${name}
-        PROPERTIES LABELS ${track} ENVIRONMENT "${_env}"
+        PROPERTIES LABELS ${track} ENVIRONMENT "${_env}" TIMEOUT ${arg_TIMEOUT}
         DISCOVERY_TIMEOUT 60)
 endfunction()
 chess_test(chess_tests track0 tests/core_tests.cpp)
 chess_test(engine_tests track4 tests/engine_tests.cpp)
 chess_test(app_tests track7 tests/app_tests.cpp)
+
+# Track 3: testing in depth (fixtures, parameterized, death, mocks,
+# properties, golden files), the fuzz corpus replay, the CLI end to end, and
+# the installed package used from another project.
+chess_test(track3_tests track3 GMOCK TIMEOUT 120
+    tests/perft_suite_tests.cpp
+    tests/property_tests.cpp
+    tests/robustness_tests.cpp
+    tests/mock_engine_tests.cpp
+    tests/golden_tests.cpp)
+target_compile_definitions(track3_tests PRIVATE
+    CHESSCPP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
+
+add_subdirectory(fuzz)
+
+# End to end: run the real program, check what it prints. PASS_REGULAR_EXPRESSION
+# replaces the exit-code check, so error paths can be tested too.
+add_test(NAME cli.perft_startpos COMMAND chess_perft 3)
+add_test(NAME cli.perft_rejects_bad_depth COMMAND chess_perft 1e9)
+add_test(NAME cli.perft_rejects_bad_fen COMMAND chess_perft 2 not a fen)
+set_tests_properties(cli.perft_startpos PROPERTIES PASS_REGULAR_EXPRESSION "Nodes searched: 8902")
+set_tests_properties(cli.perft_rejects_bad_depth PROPERTIES PASS_REGULAR_EXPRESSION "usage: chess_perft")
+set_tests_properties(cli.perft_rejects_bad_fen PROPERTIES PASS_REGULAR_EXPRESSION "Invalid FEN")
+set_tests_properties(cli.perft_startpos cli.perft_rejects_bad_depth cli.perft_rejects_bad_fen
+    PROPERTIES LABELS "track3;e2e" TIMEOUT 30)
+
+# Integration: install the package and build examples/consumer against it.
+# Sanitizer and coverage builds would need the same flags in the consumer: skipped there.
+if(NOT CHESSCPP_SANITIZERS AND NOT CHESSCPP_COVERAGE)
+    get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(_multi_config)
+        set(_consumer_config "$<CONFIG>")
+    elseif(CMAKE_BUILD_TYPE)
+        set(_consumer_config "${CMAKE_BUILD_TYPE}")
+    else()
+        set(_consumer_config "Release")
+    endif()
+    add_test(NAME install.consumer
+        COMMAND "${CMAKE_COMMAND}"
+            "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DWORK_DIR=${CMAKE_BINARY_DIR}/consumer-test"
+            "-DCONFIG=${_consumer_config}"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/RunConsumerTest.cmake")
+    set_tests_properties(install.consumer PROPERTIES LABELS "track3;integration" TIMEOUT 300)
+endif()
+
+# Standalone labs (track 3: ODR violation, ABI break). Off by default.
+if(CHESSCPP_BUILD_LABS)
+    add_subdirectory(labs/track03)
+endif()
 
 # ---------------------------------------------------------------------------
 # The Qt 6 desktop app
