@@ -10,6 +10,8 @@
 namespace chess::net {
 
 namespace {
+constexpr std::size_t MaxHeaders = 64;  // track 11: the head is size-limited too, but each header costs two allocations
+
 std::string lowercase(std::string_view s) {
     std::string out(s);
     std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -47,6 +49,7 @@ std::expected<std::pair<std::string_view, std::vector<std::pair<std::string, std
         const auto line_end = head.find("\r\n", pos);
         const std::string_view line = head.substr(pos, line_end - pos);
         pos = line_end + 2;
+        if (headers.size() == MaxHeaders) return std::unexpected("too many header lines");  // track 11
         const auto colon = line.find(':');
         if (colon == std::string_view::npos || colon == 0) return std::unexpected("malformed header line");
         const std::string_view name = line.substr(0, colon);

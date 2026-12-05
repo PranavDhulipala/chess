@@ -87,4 +87,24 @@ std::optional<int> nesting_depth(std::string_view text, char open, char close, i
     return deepest;
 }
 
+std::optional<int> json_nesting_depth(std::string_view text, int max_depth) {
+    int depth = 0, deepest = 0;
+    bool in_string = false, escaped = false;
+    for (const char c : text) {
+        if (in_string) {
+            if (escaped) escaped = false;
+            else if (c == '\\') escaped = true;
+            else if (c == '"') in_string = false;
+        } else if (c == '"') {
+            in_string = true;
+        } else if (c == '{' || c == '[') {
+            if (++depth > max_depth) return std::nullopt;
+            if (depth > deepest) deepest = depth;
+        } else if (c == '}' || c == ']') {
+            if (--depth < 0) return std::nullopt;
+        }
+    }
+    return deepest;
+}
+
 }  // namespace chess::security

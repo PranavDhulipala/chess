@@ -244,6 +244,13 @@ TEST(Depth, NestingDepthPrecheck) {
     EXPECT_EQ(nesting_depth("no parens", '(', ')', 8), 0);
 }
 
+TEST(Depth, JsonNestingIgnoresBracketsInStrings) {
+    EXPECT_EQ(json_nesting_depth(R"({"a":[1,{"b":2}]})", 8), 3);
+    EXPECT_EQ(json_nesting_depth(R"({"chat":"]]] {{{ \"[\" "})", 8), 1);
+    EXPECT_FALSE(json_nesting_depth(std::string(10000, '['), 32));
+    EXPECT_FALSE(json_nesting_depth(R"({"a":1}})", 8));
+}
+
 // ---------------------------------------------------------------------------
 // Secrets
 

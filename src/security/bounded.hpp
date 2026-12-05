@@ -170,4 +170,8 @@ private:
 // no `open`. A cheap pre-check before handing text to a recursive parser.
 std::optional<int> nesting_depth(std::string_view text, char open, char close, int max_depth);
 
+// The same for JSON: objects and arrays together, brackets inside strings
+// (with their escapes) ignored. std::nullopt past max_depth or on a stray close.
+std::optional<int> json_nesting_depth(std::string_view text, int max_depth);
+
 }  // namespace chess::security

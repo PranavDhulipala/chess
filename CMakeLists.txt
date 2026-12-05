@@ -12,7 +12,8 @@ set(CHESSCPP_STOCKFISH "" CACHE FILEPATH
 option(CHESSCPP_SHARED "Build chess_core as a shared library (DLL / .so) instead of a static one" OFF)
 option(CHESSCPP_BUILD_LABS "Build the standalone labs in labs/ (track 3: ODR and ABI demos)" OFF)
 
-# Track 3: sanitizers, coverage, clang-tidy. Before any target is created.
+# Track 3: sanitizers, coverage, clang-tidy, fuzzing; track 11: hardening and
+# reproducible builds. Before any target is created.
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(ChessBuildOptions)
 include(GNUInstallDirs)
@@ -22,13 +23,6 @@ if(CHESSCPP_SHARED)
     # program and DLL in one folder; otherwise the tests could not start.
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 endif()
-
-# Track 11: hardening flags (CHESSCPP_HARDEN), reproducible builds
-# (CHESSCPP_REPRODUCIBLE) and fuzzing (CHESSCPP_FUZZ). All off by default;
-# they apply to every target defined after this point.
-include(cmake/hardening.cmake)
-include(cmake/reproducible.cmake)
-include(cmake/fuzzing.cmake)
 
 # Warnings for our own targets (not for third-party code).
 add_library(chess_warnings INTERFACE)
@@ -214,6 +208,14 @@ chess_test(memory_tests track2 tests/memory_tests.cpp)
 # Track 11: security (chess_security, chess_tls, security_tests). Its fuzz
 # targets and the fuzzing lab are in fuzz/ (added below with track 3's).
 add_subdirectory(src/security)
+if(CHESSCPP_HAS_NET)
+    # The limits and TLS settings track 11 added to chess_server's stack.
+    target_sources(security_tests PRIVATE tests/net_limits_tests.cpp)
+    target_link_libraries(security_tests PRIVATE chess_net OpenSSL::SSL)
+    if(MSVC)
+        target_compile_options(security_tests PRIVATE /bigobj)
+    endif()
+endif()
 
 # Microbenchmarks (Google Benchmark, optional: skipped if it isn't installed).
 add_subdirectory(benchmarks)
