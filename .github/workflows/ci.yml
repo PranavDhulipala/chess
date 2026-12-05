@@ -4,22 +4,43 @@ on:
   push:
   pull_request:
 
+# One run per branch at a time: a new push cancels the previous run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # Every platform, static and shared chess_core, all test levels.
   build-and-test:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: Windows (MSVC)
+          - name: Windows (MSVC), static
             os: windows-latest
-            configure: vs2022
+            preset: vs2022
             build: release
             test: release
-          - name: Ubuntu 24.04 (GCC 14)
+          - name: Windows (MSVC), shared
+            os: windows-latest
+            preset: vs2022-shared
+            build: vs2022-shared
+            test: vs2022-shared
+          - name: Ubuntu 24.04 (GCC 14), static
             os: ubuntu-24.04
-            configure: linux-gcc
+            preset: linux-gcc
             build: linux-gcc
             test: linux-gcc
+          - name: Ubuntu 24.04 (GCC 14), shared
+            os: ubuntu-24.04
+            preset: linux-gcc-shared
+            build: linux-gcc-shared
+            test: linux-gcc-shared
+          - name: Ubuntu 24.04 (Clang 19)
+            os: ubuntu-24.04
+            preset: linux-clang
+            build: linux-clang
+            test: linux-clang
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -27,13 +48,106 @@ jobs:
 
       - name: Install build tools (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19
 
+      # The labs (ODR, ABI) are built to keep them compiling; they are not tests.
       - name: Configure
-        run: cmake --preset ${{ matrix.configure }}
+        run: cmake --preset ${{ matrix.preset }} -DCHESSCPP_BUILD_LABS=ON
 
       - name: Build
         run: cmake --build --preset ${{ matrix.build }}
 
       - name: Test
-        run: ctest --preset ${{ matrix.test }}
+        run: ctest --preset ${{ matrix.test }} --timeout 300
+
+  # AddressSanitizer + UBSan, and ThreadSanitizer, over the whole test suite.
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [linux-gcc-asan, linux-gcc-tsan]
+    name: Sanitizers (${{ matrix.preset }})
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+      # TSan needs a smaller ASLR range on recent kernels ("unexpected memory mapping").
+      - name: Reduce ASLR entropy for TSan
+        if: matrix.preset == 'linux-gcc-tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --timeout 600
+
+  # libFuzzer: replay the corpus, then fuzz for 30 seconds from it.
+  fuzz:
+    name: Fuzz smoke test (Clang, libFuzzer)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 libclang-rt-19-dev
+      - name: Configure
+        run: cmake --preset linux-clang-fuzz
+      - name: Build
+        run: cmake --build --preset linux-clang-fuzz
+      - name: Fuzz
+        run: ctest --preset linux-clang-fuzz
+      - name: Keep crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: |
+            crash-*
+            build/linux-clang-fuzz/crash-*
+            build/linux-clang-fuzz/fuzz/crash-*
+
+  # Line coverage of the test suite, as an HTML report you can download.
+  coverage:
+    name: Coverage (gcov + gcovr)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 gcovr
+      - name: Configure
+        run: cmake --preset linux-gcc-coverage
+      - name: Build
+        run: cmake --build --preset linux-gcc-coverage
+      - name: Test
+        run: ctest --preset linux-gcc-coverage --timeout 600
+      - name: Report
+        run: |
+          mkdir -p coverage
+          gcovr --gcov-executable gcov-14 --root . --filter 'src/' --exclude 'src/ui/' \
+                --html-details coverage/index.html --xml coverage/coverage.xml --print-summary \
+                build/linux-gcc-coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+
+  # clang-tidy on every file (warnings are errors, see .clang-tidy) and a
+  # clang-format check of the files track 3 owns.
+  static-analysis:
+    name: Static analysis (clang-tidy, clang-format)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 clang-tidy-19 clang-format-18
+      - name: clang-format
+        run: |
+          clang-format-18 --dry-run --Werror \
+            src/core/check.hpp src/core/check.cpp src/core/validate.hpp src/core/validate.cpp \
+            fuzz/*.cpp tests/perft_suite_tests.cpp tests/property_tests.cpp tests/robustness_tests.cpp \
+            tests/mock_engine_tests.cpp tests/golden_tests.cpp tests/golden.hpp examples/consumer/main.cpp
+      - name: Configure (clang-tidy runs during the build)
+        run: cmake --preset linux-clang-tidy -DCHESSCPP_CLANG_TIDY_EXE=/usr/bin/clang-tidy-19
+      - name: Build
+        run: cmake --build --preset linux-clang-tidy

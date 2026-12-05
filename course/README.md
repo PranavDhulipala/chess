@@ -44,6 +44,7 @@ order, but the roadmap order builds up best.
 | 0. Rules core | (baseline, read the code) | ✅ |
 | 1. Modern C++: language + standard library, PGN | [track01.md](track01.md) | ✅ |
 | 2. Memory and performance | [track02.md](track02.md) | ✅ |
+| 3. Build, binaries, testing, robustness | [track03.md](track03.md) | ✅ |
 | 4. Threads: engine client | [track04.md](track04.md) | ✅ |
 | 5. Async and coroutines | [track05.md](track05.md) | ✅ |
 | 6. Linux systems: chess_analyzerd (Linux only) | [track06.md](track06.md) | ✅ |

@@ -1,0 +1,35 @@
+# The house style, written down so tools (and reviewers) don't argue about it.
+#   clang-format -i src/core/*.cpp src/core/*.hpp        format in place
+#   clang-format --dry-run --Werror <files>              check only (CI)
+# Requires clang-format 15 or newer.
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++20
+ColumnLimit: 120
+IndentWidth: 4
+AccessModifierOffset: -4
+IndentCaseLabels: true
+PointerAlignment: Left
+DerivePointerAlignment: false
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Empty
+AllowShortLambdasOnASingleLine: All
+BreakBeforeBraces: Attach
+FixNamespaceComments: true
+NamespaceIndentation: None
+SpacesBeforeTrailingComments: 2
+# Exercise markers (tools/make_exercise.py) must stay on one line.
+CommentPragmas: '^ (BEGIN SOLUTION|END SOLUTION|STUB)'
+# Our includes: standard library, then third party, then our own "area/file.hpp".
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<[a-z_]+>$'
+    Priority: 1
+  - Regex: '^<.*>$'
+    Priority: 2
+  - Regex: '^".*"$'
+    Priority: 3
+SortIncludes: CaseSensitive

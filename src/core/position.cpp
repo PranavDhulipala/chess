@@ -7,6 +7,7 @@
 
 #include "core/bitboard.hpp"
 #include "core/zobrist.hpp"
+#include "core/validate.hpp"
 
 namespace chess {
 
@@ -59,6 +60,7 @@ constexpr bool wanted([[maybe_unused]] bool capture) {
 Position Position::start() { return *from_fen(StartFen); }
 
 std::expected<Position, std::string> Position::from_fen(std::string_view fen) {
+    if (auto ok = check_fen_text(fen); !ok) return std::unexpected(ok.error());  // track 3: limits first
     std::istringstream in{std::string(fen)};
     std::string placement, side, castling = "-", en_passant = "-";
     int halfmove = 0, fullmove = 1;
@@ -123,6 +125,7 @@ std::expected<Position, std::string> Position::from_fen(std::string_view fen) {
     if (white_kings != 1 || black_kings != 1) return std::unexpected("each side needs exactly one king");
     if (pos.is_attacked(pos.king_square(~pos.side_), pos.side_))
         return std::unexpected("the side not to move is in check");
+    if (auto ok = check_position(pos); !ok) return std::unexpected(ok.error());  // track 3
     pos.key_ = pos.compute_hash();
     return pos;
 }
@@ -351,9 +354,9 @@ void Position::generate(MoveList& out) const {
     // END SOLUTION
 }
 
-template void Position::generate<GenType::All>(MoveList&) const;
-template void Position::generate<GenType::Captures>(MoveList&) const;
-template void Position::generate<GenType::Quiets>(MoveList&) const;
+template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::All>(MoveList&) const;
+template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::Captures>(MoveList&) const;
+template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::Quiets>(MoveList&) const;
 
 std::vector<Move> Position::legal_moves() const {
     MoveList list;
