@@ -95,7 +95,7 @@ TEST(NnueSearch, FallsBackToPestoWhenTheNetworkIsMissing) {
     EXPECT_EQ(missing.evaluator->name(), "PeSTO");
     EXPECT_NE(missing.description.find("not found"), std::string::npos) << missing.description;
 
-    const EvalSetup off = make_evaluator({.use_nnue = false});
+    const EvalSetup off = make_evaluator({.use_nnue = false, .eval_file = {}});
     EXPECT_FALSE(off.nnue);
     EXPECT_EQ(off.description, "PeSTO");
 }

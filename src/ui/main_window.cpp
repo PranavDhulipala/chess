@@ -769,7 +769,7 @@ IEngine* MainWindow::localOpponent() {
     if (settings_.opponent != "own" && engines_.player) return engines_.player.get();
     const std::pair<int, bool> config{settings_.own_threads, settings_.own_nnue};
     if (!own_ || own_config_ != config) {
-        search::EvalSetup eval = search::make_evaluator({.use_nnue = settings_.own_nnue});
+        search::EvalSetup eval = search::make_evaluator({.use_nnue = settings_.own_nnue, .eval_file = {}});
         search::Options options;
         options.threads = settings_.own_threads;
         if (own_ && player_.target() == own_.get()) player_.set_target(nullptr);  // cancels its pending search
