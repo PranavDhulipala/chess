@@ -1,13 +1,18 @@
 ﻿#include "ui/board_widget.hpp"
 
+#include <QDragEnterEvent>
 #include <QFont>
 #include <QMenu>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QVariantAnimation>
 
 #include <algorithm>
+
+#include "app/board_input.hpp"
+#include "ui/player_bar.hpp"
 
 using namespace chess;
 
@@ -17,20 +22,10 @@ const QColor LastMoveTint(205, 210, 106, 150);
 const QColor SelectedTint(20, 85, 30, 110);
 const QColor HintTint(80, 140, 255, 120);
 const QColor CheckTint(230, 40, 40, 150);
+const QColor HillTint(255, 196, 0, 70);   // King of the Hill: the four centre squares
 
 // Solid chess glyphs; white pieces are drawn filled white with a dark outline.
-QString glyph(PieceType t) {
-    switch (t) {
-        case PieceType::King: return QStringLiteral("♚");
-        case PieceType::Queen: return QStringLiteral("♛");
-        case PieceType::Rook: return QStringLiteral("♜");
-        case PieceType::Bishop: return QStringLiteral("♝");
-        case PieceType::Knight: return QStringLiteral("♞");
-        case PieceType::Pawn: return QStringLiteral("♟");
-        case PieceType::None: break;
-    }
-    return {};
-}
+QString glyph(PieceType t) { return ui::pieceGlyph(t); }
 
 QFont pieceFont(qreal pixelSize) {
     QFont f;
@@ -44,6 +39,7 @@ QFont pieceFont(qreal pixelSize) {
 BoardWidget::BoardWidget(QWidget* parent) : QWidget(parent) {
     setMinimumSize(320, 320);
     setMouseTracking(true);
+    setAcceptDrops(true);  // crazyhouse: pieces dragged in from a PlayerBar
     QSizePolicy sp(QSizePolicy::Expanding, QSizePolicy::Expanding);
     sp.setHeightForWidth(true);
     setSizePolicy(sp);
@@ -69,8 +65,9 @@ void BoardWidget::setTheme(const ui::BoardTheme& theme) {
 }
 
 void BoardWidget::animateMove(const Move& m) {
+    if (m.is_drop()) return;  // nothing slides: the piece appears
     animation_->stop();
-    animated_ = m;
+    animated_ = Move{m.from, king_destination(m)};  // Chess960 castling: the king slides to its square
     anim_t_ = 0.0;
     animation_->start();
 }
@@ -84,6 +81,7 @@ void BoardWidget::setPosition(const Position& pos) {
     legal_ = pos.legal_moves();
     selected_.reset();
     dragging_ = false;
+    setDropPiece(PieceType::None);
     update();
 }
 
@@ -92,6 +90,8 @@ void BoardWidget::setPieces(const std::array<Piece, 64>& pieces) {
     animated_.reset();
     position_.reset();
     legal_.clear();
+    drop_piece_ = PieceType::None;
+    drop_targets_.clear();
     pieces_ = pieces;
     selected_.reset();
     update();
@@ -118,8 +118,24 @@ void BoardWidget::setMovableColor(std::optional<Color> c) {
     if (!c) {
         selected_.reset();
         dragging_ = false;
+        setDropPiece(PieceType::None);
     }
     update();
+}
+
+bool BoardWidget::canDrop() const {
+    return position_ && position_->variant() == Variant::Crazyhouse && movable_ && position_->side_to_move() == *movable_ &&
+           !edit_mode_;
+}
+
+void BoardWidget::setDropPiece(PieceType t) {
+    if (t != PieceType::None && !canDrop()) t = PieceType::None;
+    if (t == drop_piece_) return;
+    drop_piece_ = t;
+    drop_targets_ = t == PieceType::None ? std::vector<Square>{} : drop_targets(*position_, t);
+    if (t != PieceType::None) selected_.reset();
+    update();
+    emit dropPieceChanged(t);
 }
 
 void BoardWidget::setEditMode(bool on) {
@@ -183,6 +199,12 @@ void BoardWidget::paintEvent(QPaintEvent*) {
         if (last_move_ && (s == last_move_->from || s == last_move_->to)) p.fillRect(r, LastMoveTint);
         if (selected_ && s == *selected_) p.fillRect(r, SelectedTint);
         if (std::ranges::find(hints_, s) != hints_.end()) p.fillRect(r, HintTint);
+        if (position_ && position_->variant() == Variant::KingOfTheHill && ((HillSquares >> s) & 1)) {
+            p.fillRect(r, HillTint);
+            p.setPen(QPen(QColor(200, 140, 0, 160), std::max(1.5, r.width() * 0.03)));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(r.adjusted(1.5, 1.5, -1.5, -1.5));
+        }
         if (check_square && s == *check_square) {
             QRadialGradient g(r.center(), r.width() * 0.6);
             g.setColorAt(0, CheckTint);
@@ -219,13 +241,22 @@ void BoardWidget::paintEvent(QPaintEvent*) {
         drawPiece(p, pieces_[static_cast<std::size_t>(animated_->to)], QRectF(at, a.size()));
     }
 
-    // Dots on the squares the selected piece can move to.
+    // Dots on the squares the selected piece can move to (or a pocket piece can be dropped on).
+    std::vector<Square> targets = drop_targets_;
     if (selected_) {
-        p.setPen(Qt::NoPen);
         for (const Move& m : legal_) {
-            if (m.from != *selected_) continue;
-            const QRectF r = squareRect(m.to);
-            if (!pieces_[static_cast<std::size_t>(m.to)].empty()) {
+            if (m.from != *selected_ || m.is_drop()) continue;
+            targets.push_back(m.to);
+            if (king_destination(m) != m.to) targets.push_back(king_destination(m));  // 960 castling: the king's square too
+        }
+    }
+    std::ranges::sort(targets);
+    targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+    if (!targets.empty()) {
+        p.setPen(Qt::NoPen);
+        for (const Square to : targets) {
+            const QRectF r = squareRect(to);
+            if (!pieces_[static_cast<std::size_t>(to)].empty()) {
                 p.setBrush(Qt::NoBrush);
                 p.setPen(QPen(QColor(20, 85, 30, 120), r.width() * 0.08));
                 p.drawEllipse(r.adjusted(r.width() * 0.06, r.width() * 0.06, -r.width() * 0.06, -r.width() * 0.06));
@@ -263,9 +294,20 @@ void BoardWidget::mousePressEvent(QMouseEvent* e) {
     }
     if (e->button() != Qt::LeftButton) {
         select(std::nullopt);
+        setDropPiece(PieceType::None);
         return;
     }
-    if (selected_ && *selected_ != *sq && !canPick(*sq)) {
+    if (drop_piece_ != PieceType::None) {  // crazyhouse: the second click of a drop
+        const auto m = drop_move(*position_, drop_piece_, *sq);
+        setDropPiece(PieceType::None);
+        if (m) {
+            emit moveChosen(*m);
+            return;
+        }
+    }
+    // A second click that makes a move; in Chess960 the rook's square (an own
+    // piece) castles, so ask the position before treating it as a new pick.
+    if (selected_ && *selected_ != *sq && (!canPick(*sq) || !moves_between(*position_, *selected_, *sq).empty())) {
         tryMove(*selected_, *sq, e->globalPosition().toPoint());  // second click of click-click
         return;
     }
@@ -300,10 +342,7 @@ void BoardWidget::mouseReleaseEvent(QMouseEvent* e) {
 }
 
 void BoardWidget::tryMove(Square from, Square to, QPoint globalPos) {
-    std::vector<Move> candidates;
-    for (const Move& m : legal_) {
-        if (m.from == from && m.to == to) candidates.push_back(m);
-    }
+    std::vector<Move> candidates = position_ ? moves_between(*position_, from, to) : std::vector<Move>{};
     if (candidates.empty()) {
         select(canPick(to) ? std::optional(to) : std::nullopt);
         return;
@@ -332,4 +371,39 @@ void BoardWidget::tryMove(Square from, Square to, QPoint globalPos) {
     }
     select(std::nullopt);
     emit moveChosen(chosen);
+}
+
+// --- crazyhouse: a pocket piece dragged in from a PlayerBar --------------------
+
+namespace {
+// The piece a PlayerBar drag carries (one byte: the PieceType).
+PieceType droppedType(const QMimeData& mime) {
+    const QByteArray data = mime.data(PlayerBar::mimeType());
+    return data.isEmpty() ? PieceType::None : static_cast<PieceType>(data.at(0));
+}
+}  // namespace
+
+void BoardWidget::dragEnterEvent(QDragEnterEvent* e) {
+    if (canDrop() && e->mimeData()->hasFormat(PlayerBar::mimeType())) e->acceptProposedAction();
+}
+
+void BoardWidget::dragMoveEvent(QDragMoveEvent* e) {
+    if (!canDrop() || !e->mimeData()->hasFormat(PlayerBar::mimeType())) return e->ignore();
+    const auto type = droppedType(*e->mimeData());
+    if (drop_piece_ != type) setDropPiece(type);  // shows where it can go
+    const auto sq = squareAt(e->position());
+    if (sq && std::ranges::find(drop_targets_, *sq) != drop_targets_.end()) e->acceptProposedAction();
+    else e->ignore();
+}
+
+void BoardWidget::dropEvent(QDropEvent* e) {
+    if (!canDrop() || !e->mimeData()->hasFormat(PlayerBar::mimeType())) return;
+    const auto type = droppedType(*e->mimeData());
+    const auto sq = squareAt(e->position());
+    setDropPiece(PieceType::None);
+    if (!sq) return;
+    if (const auto m = drop_move(*position_, type, *sq)) {
+        e->acceptProposedAction();
+        emit moveChosen(*m);
+    }
 }

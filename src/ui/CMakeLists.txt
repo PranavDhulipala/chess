@@ -10,6 +10,9 @@ qt_add_library(chess_ui STATIC
     lesson_loader.cpp lesson_loader.hpp
     move_list_model.cpp move_list_model.hpp
     move_list_view.hpp
+    new_game_dialog.cpp new_game_dialog.hpp
+    player_bar.cpp player_bar.hpp
+    practice_panel.cpp practice_panel.hpp
     qt_executor.hpp
     qt_settings_store.hpp
     style.hpp
@@ -37,7 +40,7 @@ qt_add_executable(chesscpp
 qt_add_resources(chesscpp "data"
     PREFIX "/"
     BASE "${PROJECT_SOURCE_DIR}"
-    FILES "${PROJECT_SOURCE_DIR}/data/lessons.json"
+    FILES "${PROJECT_SOURCE_DIR}/data/lessons.json" "${PROJECT_SOURCE_DIR}/data/scenarios.json"
 )
 target_link_libraries(chesscpp PRIVATE chess_ui chess_own_engine)  # own engine: --opponent own
 set_target_properties(chesscpp PROPERTIES

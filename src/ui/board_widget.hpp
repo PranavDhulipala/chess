@@ -5,6 +5,10 @@
 //
 // In edit mode it doesn't move pieces: it reports clicked squares instead,
 // and the position editor decides what to do.
+//
+// Track 13: crazyhouse drops (setDropPiece, or a piece dragged in from a
+// PlayerBar), Chess960 castling by clicking the rook or the king's target
+// square, and the King of the Hill centre drawn on the board.
 
 #include <QWidget>
 
@@ -37,6 +41,9 @@ public:
     void setTheme(const ui::BoardTheme& theme);
     // Slides the piece now on m.to from m.from (call after setPosition). Short and skippable.
     void animateMove(const chess::Move& m);
+    // Crazyhouse: the pocket piece to drop with the next click (None: none).
+    void setDropPiece(chess::PieceType t);
+    chess::PieceType dropPiece() const { return drop_piece_; }
 
     QSize sizeHint() const override { return {560, 560}; }
     bool hasHeightForWidth() const override { return true; }
@@ -45,12 +52,16 @@ public:
 signals:
     void moveChosen(chess::Move move);
     void squareClicked(chess::Square square, Qt::MouseButton button);
+    void dropPieceChanged(chess::PieceType type);  // None once it is dropped or put back
 
 protected:
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dragMoveEvent(QDragMoveEvent*) override;
+    void dropEvent(QDropEvent*) override;
 
 private:
     QRectF boardRect() const;
@@ -60,6 +71,7 @@ private:
     bool canPick(chess::Square s) const;
     void select(std::optional<chess::Square> s);
     void tryMove(chess::Square from, chess::Square to, QPoint globalPos);
+    bool canDrop() const;  // the user may drop a pocket piece now
 
     ui::BoardTheme theme_ = ui::boardTheme("Brown");
     QVariantAnimation* animation_ = nullptr;
@@ -77,4 +89,6 @@ private:
     std::optional<chess::Square> drag_from_;
     QPointF drag_pos_;
     bool dragging_ = false;
+    chess::PieceType drop_piece_ = chess::PieceType::None;
+    std::vector<chess::Square> drop_targets_;
 };

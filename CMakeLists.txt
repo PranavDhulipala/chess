@@ -104,6 +104,7 @@ target_link_libraries(chess_engine PUBLIC chess_core chess_security Threads::Thr
 # chess_app: application logic without any UI (coach, game and lesson
 # controllers, clocks, undo/redo, settings). No Qt: tested with fake engines.
 add_library(chess_app
+    src/app/board_input.cpp
     src/app/coach.cpp
     src/app/clock.cpp
     src/app/commands.cpp
@@ -112,7 +113,9 @@ add_library(chess_app
     src/app/handicap.cpp
     src/app/json.cpp
     src/app/lesson_controller.cpp
+    src/app/new_game.cpp
     src/app/practice.cpp
+    src/app/practice_view.cpp
     src/app/puzzle_run.cpp
     src/app/ranking.cpp
     src/app/settings.cpp
@@ -320,6 +323,11 @@ target_link_libraries(variant_tests PRIVATE chess_own_engine)
 chess_test(practice_tests track13 TIMEOUT 600 tests/practice_tests.cpp)
 target_link_libraries(practice_tests PRIVATE chess_own_engine)
 target_compile_definitions(practice_tests PRIVATE CHESSCPP_DATA_DIR="${PROJECT_SOURCE_DIR}/data")
+# Track 13, part 2: the app logic behind the new screens (new game options,
+# handicap editor, drops and 960 clicks, practice progress, puzzle-run score,
+# the variant router, variant endings in the GameController).
+chess_test(play_modes_tests track13 tests/play_modes_tests.cpp)
+target_compile_definitions(play_modes_tests PRIVATE CHESSCPP_DATA_DIR="${PROJECT_SOURCE_DIR}/data")
 
 # End to end: run the real program, check what it prints. PASS_REGULAR_EXPRESSION
 # replaces the exit-code check, so error paths can be tested too.

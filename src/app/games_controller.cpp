@@ -235,7 +235,7 @@ std::optional<storage::AnalysisRecord> CachingEngine::to_record(const std::strin
 }
 
 void CachingEngine::search_async(SearchRequest request, SearchCallback done) {
-    const bool cacheable = request.multipv == 1 && request.strength.skill_level >= 20 && !request.strength.elo;
+    const bool cacheable = request.variant == Variant::Standard && request.multipv == 1 && request.strength.skill_level >= 20 && !request.strength.elo;
     if (!cacheable) return inner_.search_async(std::move(request), std::move(done));
     if (auto hit = cache_.get(request.fen, min_depth_); hit && *hit) {
         if (auto r = to_result(**hit)) {

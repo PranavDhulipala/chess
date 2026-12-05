@@ -35,6 +35,11 @@ public:
     void cancel_pending() override {
         if (IEngine* t = target_.load()) t->cancel_pending();
     }
+    // Track 13: whatever the current target plays.
+    bool supports(Variant v) const override {
+        IEngine* t = target_.load();
+        return t != nullptr && t->supports(v);
+    }
 
 private:
     std::atomic<IEngine*> target_;

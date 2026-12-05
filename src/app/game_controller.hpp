@@ -52,10 +52,12 @@ bool can_transition(GameState from, GameState to);
 enum class Ending {
     None, Checkmate, Stalemate, FiftyMoveRule, ThreefoldRepetition, InsufficientMaterial,
     Resignation, DrawAgreed, Timeout,
+    VariantWin,  // track 13: a variant rule decided it (see GameEnd::variant)
 };
 struct GameEnd {
     Outcome outcome = Outcome::Ongoing;
     Ending ending = Ending::None;
+    VariantEnd variant = VariantEnd::None;  // which rule, for Ending::VariantWin
     bool operator==(const GameEnd&) const = default;
 };
 
@@ -119,8 +121,9 @@ public:
     // Ends the game for a reason the board and the clock don't know about:
     // an online opponent resigned or left. Ignored if no game is running.
     void end_game(GameEnd e);
-    // Asks the coach about any position (cached by FEN). analysis_ready() tells when it's in.
-    void request_analysis(const std::string& fen, Millis time);
+    // Asks the coach about any position (cached by FEN and variant; the
+    // variant defaults to the current game's). analysis_ready() tells when it's in.
+    void request_analysis(const std::string& fen, Millis time, std::optional<Variant> variant = std::nullopt);
 
     // --- queries
     GameState state() const { return state_; }
@@ -136,7 +139,7 @@ public:
     const ChessClock& clock() const { return record_.clock; }
     const GameEnd& end() const { return end_; }
     const std::string& last_error() const { return error_; }
-    const SearchResult* analysis(const std::string& fen) const;
+    const SearchResult* analysis(const std::string& fen, std::optional<Variant> variant = std::nullopt) const;
 
 private:
     void set_state(GameState to);
@@ -147,7 +150,11 @@ private:
     void request_engine_move();
     void on_engine_result(std::uint64_t generation, ClockSource::TimePoint started, const SearchOutcome& outcome);
     void apply_engine_move(const std::string& uci);
-    void on_analysis(const std::string& fen, const SearchOutcome& outcome);
+    void on_analysis(const std::string& key, const std::string& fen, const SearchOutcome& outcome);
+    Variant game_variant() const { return record_.game.start_position().variant(); }
+    // analysis_ is keyed by FEN, prefixed with the variant outside standard chess
+    // (an atomic FEN reads exactly like a standard one).
+    static std::string analysis_key(const std::string& fen, Variant v);
     void update_feedback();
     void deliver_hint();
     void answer_draw();

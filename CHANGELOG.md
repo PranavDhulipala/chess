@@ -23,6 +23,14 @@ No version has been released yet: the first release gets everything below.
   (`data/scenarios.json`), handicaps, game modes with time controls, a timed
   puzzle run. `Position`, `UndoInfo` and `Game` gained members, which breaks
   the `chess::core` ABI: the next release must be a minor bump.
+- Track 13, part 2: a New game dialog (variant, Chess960 number, side, time
+  control, opponent with automatic fallback to our engine, strength,
+  handicap editor), crazyhouse pockets with click and drag drops,
+  three-check counters, a King of the Hill centre, a Practice tab with
+  scenarios and a timed puzzle run. New `--screenshot` flags: `--variant`,
+  `--chess960`, `--side`, `--handicap`, `--time`, `--new-game-dialog`,
+  `--practice`, `--puzzle-run`. The Play tab's opponent, level, colour and
+  clock boxes moved into the dialog.
 - Track 11, security: `chess_security` library (checked arithmetic, bounded
   parsing, nesting limits, `secure_zero`, secrets from the environment or a
   private file, never from the repository), threat model

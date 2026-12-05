@@ -1,7 +1,9 @@
 ﻿#pragma once
 // The main window: board and evaluation bar on the left, tabs on the right:
 // Play (against Stockfish, our own engine or someone online, with a coach
-// and clocks), Lessons, Position editor, and Games (the game database).
+// and clocks), Lessons, Position editor, Games (the game database) and
+// Practice (track 13: scenarios and the puzzle run). A New game dialog picks
+// the variant, side, time control, opponent and handicap (track 13).
 //
 // The window holds no game rules. It *binds* to two Qt-free controllers:
 //   GameController   (src/app) - the game, its state machine, clocks, undo/redo
@@ -18,6 +20,9 @@
 //   OnlineGameController  (CHESSCPP_HAS_ONLINE, track 8) + OnlineDialog
 //   GamesController       (CHESSCPP_HAS_GAMES_DB, track 12) + GamesPanel,
 //                         GameAutosaver, and CachingEngine for the coach
+//   VariantRouter         (track 13) coach, analyst and practice opponent:
+//                         Stockfish where it plays the variant, else our engine
+//   PracticePanel         (track 13) PracticeController + PuzzleRun
 
 #include <QMainWindow>
 
@@ -25,6 +30,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -32,8 +38,10 @@
 #include "app/game_controller.hpp"
 #include "app/lesson.hpp"
 #include "app/lesson_controller.hpp"
+#include "app/new_game.hpp"
 #include "app/settings.hpp"
 #include "app/switchable_engine.hpp"
+#include "app/variant_router.hpp"
 #include "engine/engine.hpp"
 #include "search/own_engine.hpp"
 #include "ui/qt_executor.hpp"
@@ -62,6 +70,9 @@ class QTreeWidget;
 class BoardWidget;
 class EvalBar;
 class MoveListModel;
+class NewGameDialog;
+class PlayerBar;
+class PracticePanel;
 
 struct Engines {
     std::unique_ptr<chess::IEngine> player;   // Stockfish against you, at the chosen level; null: no Stockfish
@@ -85,6 +96,15 @@ struct Script {
     QString online_user;
     QString online_password;
     QString online_challenge;  // challenge this user ("*": any opponent)
+    // Track 13: the New game options for this run (not saved), and the new screens.
+    QString variant;           // "crazyhouse", "chess960", "koth", ...
+    int chess960 = -1;         // Chess960 start position number
+    QString side;              // "white", "black", "random"
+    QString handicap;          // "knight", "rook", "queen", "two-pieces", "pawn-and-move"
+    QString time;              // "3+2", or "-" for untimed
+    bool new_game_dialog = false;  // open the New game dialog
+    QString practice;          // a scenario id: open it on the Practice tab (--moves are played into it)
+    int puzzle_run = -1;       // minutes: start a puzzle run (--moves are played into it)
     QString screenshot;
 };
 
@@ -109,7 +129,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;  // clears hover hints when leaving the ranking
 
 private:
-    enum class Mode { Play, Lessons, Editor };
+    enum class Mode { Play, Lessons, Editor, Practice };
 
     // --- GameListener (UI thread only)
     void state_changed(chess::GameState from, chess::GameState to) override;
@@ -143,8 +163,13 @@ private:
     Mode mode() const;
 
     // --- play
-    void newGame();
+    void newGame();                    // a new game with the current options (the "Rematch" button)
+    void openNewGameDialog();
+    void startSetup(const chess::GameSetup& setup);  // a game planned by chess::plan_game
+    // A game from a position (a lesson, the editor): the current options' engine, level and clock.
     void startGame(const chess::Position& start, chess::Color me);
+    void beginGame(const chess::Position& start, chess::Color me);
+    void saveOptions();
     void onBoardMove(chess::Move m);
     void togglePause();
     void resignGame();
@@ -183,6 +208,7 @@ private:
     void refreshControls();
     void refreshStatus();
     void refreshClocks();
+    void refreshPlayerBars(const chess::Position* pos, std::optional<chess::Color> movable);
     void setCoach(const QString& html);
 
     // Declaration order is destruction order in reverse: the executor and
@@ -191,6 +217,16 @@ private:
     Engines engines_;
     QtSettingsStore store_;
     chess::AppSettings settings_;
+    chess::NewGameOptions options_;                 // what the New game dialog picked (track 13)
+    std::mt19937 rng_{std::random_device{}()};      // random side, random Chess960 position
+    chess::EngineKind engine_kind_ = chess::EngineKind::Stockfish;  // who plays the current game
+    // Track 13: our engine where Stockfish can't play the variant (coach and
+    // analyst share one; the practice opponent has its own), behind routers.
+    std::unique_ptr<chess::OwnEngine> variant_coach_;
+    std::unique_ptr<chess::OwnEngine> practice_own_;
+    std::unique_ptr<chess::VariantRouter> coach_router_;
+    std::unique_ptr<chess::VariantRouter> analyst_router_;
+    std::unique_ptr<chess::VariantRouter> practice_router_;
     bool scripted_ = false;          // --screenshot: don't save settings
     QtExecutor executor_{this};
     chess::SteadyClock clock_source_;
@@ -230,6 +266,11 @@ private:
     // Widgets
     BoardWidget* board_ = nullptr;
     EvalBar* eval_bar_ = nullptr;
+    PlayerBar* bar_top_ = nullptr;     // pockets, check counters (track 13)
+    PlayerBar* bar_bottom_ = nullptr;
+    PracticePanel* practice_ = nullptr;
+    QWidget* editor_tab_ = nullptr;
+    NewGameDialog* new_game_dialog_ = nullptr;
     QLabel* status_ = nullptr;
     QLabel* clock_top_ = nullptr;
     QLabel* clock_bottom_ = nullptr;
@@ -246,11 +287,8 @@ private:
     std::vector<QAction*> thread_actions_;
     QAction* act_nnue_ = nullptr;
     // play tab
-    QComboBox* opponent_ = nullptr;
+    QLabel* game_summary_ = nullptr;   // what the current game is (track 13)
     QLabel* opponent_info_ = nullptr;
-    QComboBox* level_ = nullptr;
-    QComboBox* color_ = nullptr;
-    QComboBox* time_control_ = nullptr;
     QCheckBox* coach_on_ = nullptr;
     QLabel* coach_ = nullptr;
     MoveListModel* move_model_ = nullptr;

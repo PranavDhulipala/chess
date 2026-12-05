@@ -54,7 +54,7 @@ order, but the roadmap order builds up best.
 | 10. SIMD, GPU and Python: NNUE evaluator, AVX2, batching (CUDA optional), pybind11 | [track10.md](track10.md) | ✅ (CUDA path untested without a GPU) |
 | 11. Security and release engineering (sandbox, fuzzing: Linux) | [track11.md](track11.md) | ✅ |
 | 12. Persistence, API design and production operations | [track12.md](track12.md) | ✅ |
-| 13. Game modes, variants and practice | [track13.md](track13.md) | ✅ part 1 (UI not yet) |
+| 13. Game modes, variants and practice | [track13.md](track13.md) | ✅ |
 
 The rest follow [ROADMAP.md](../ROADMAP.md) and are added track by track.
 
@@ -89,7 +89,19 @@ ChessCpp --screenshot replay.png --tab 3 --open-game        # replay the newest 
 ChessCpp --screenshot nosf.png --no-stockfish --moves e2e4  # fallback to our engine
 ChessCpp --screenshot online.png --online 127.0.0.1:7878 --online-user alice \
          --online-password pw --online-challenge bob --moves e2e4
+ChessCpp --screenshot black.png --side black                # track 13: flipped, the engine moved first
+ChessCpp --screenshot zh.png --variant crazyhouse --opponent own --moves e2e4,d2d4
+ChessCpp --screenshot handicap.png --handicap knight --new-game-dialog
+ChessCpp --screenshot practice.png --practice crazyhouse-drop-mate --moves R@a8
+ChessCpp --screenshot run.png --puzzle-run 3
 ```
+
+Track 13 flags: `--variant chess960|koth|three-check|atomic|crazyhouse`,
+`--chess960 N`, `--side white|black|random`,
+`--handicap queen|rook|knight|two-pieces|pawn-and-move`, `--time 3+2` (or `-`
+for untimed), `--new-game-dialog`, `--practice <scenario id>`,
+`--puzzle-run [minutes]`. With `--practice` or `--puzzle-run`, `--moves` go
+into the scenario or the run.
 
 The tests for this part are `app_games_tests` and `app_online_tests`
 (label `track7`). To build and check everything on a fresh Ubuntu 24.04

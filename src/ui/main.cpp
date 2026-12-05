@@ -107,10 +107,19 @@ int main(int argc, char* argv[]) {
     // Smoke test: ChessCpp --screenshot out.png [--moves e2e4,g1f3] [--rank] [--tab N] [--lesson N]
     //   [--clock N] [--theme Blue] [--opponent own|stockfish|online] [--resign] [--open-game]
     //   [--online host:port --online-user NAME [--online-password PW] [--online-challenge NAME|*]]
-    // Tabs: 0 Play, 1 Lessons, 2 Position editor, 3 Games (if the game database is available).
+    //   Track 13: [--variant chess960|koth|three-check|atomic|crazyhouse] [--chess960 N] [--side white|black|random]
+    //   [--handicap queen|rook|knight|two-pieces|pawn-and-move] [--time 3+2|-] [--new-game-dialog]
+    //   [--practice SCENARIO-ID] [--puzzle-run [MINUTES]]   (--moves then go into the scenario or the run)
+    // Tabs: 0 Play, 1 Lessons, 2 Position editor, 3 Games (if the game database is available), then Practice.
     if (const QString shot = option("--screenshot"); !shot.isEmpty()) {
         const QString moves = option("--moves");
         const auto number = [&](const QString& name) { return option(name).isEmpty() ? -1 : option(name).toInt(); };
+        int puzzle_run = -1;  // --puzzle-run [minutes]: 3 minutes unless a number follows
+        if (args.contains("--puzzle-run")) {
+            bool ok = false;
+            const int minutes = option("--puzzle-run").toInt(&ok);
+            puzzle_run = ok && minutes > 0 ? minutes : 3;
+        }
         window.runScript({.moves = moves.isEmpty() ? QStringList{} : moves.split(QLatin1Char(',')),
                           .tab = number("--tab"),
                           .lesson = number("--lesson"),
@@ -124,6 +133,14 @@ int main(int argc, char* argv[]) {
                           .online_user = option("--online-user"),
                           .online_password = option("--online-password"),
                           .online_challenge = option("--online-challenge"),
+                          .variant = option("--variant"),
+                          .chess960 = number("--chess960"),
+                          .side = option("--side"),
+                          .handicap = option("--handicap"),
+                          .time = option("--time"),
+                          .new_game_dialog = args.contains("--new-game-dialog"),
+                          .practice = option("--practice"),
+                          .puzzle_run = puzzle_run,
                           .screenshot = shot});
     } else if (!opponent.isEmpty()) {
         window.setOpponent(opponent);

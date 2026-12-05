@@ -8,10 +8,25 @@
 #include <string_view>
 
 #include "app/coach.hpp"
+#include "core/types.hpp"
 
 namespace ui {
 
 inline QString qs(std::string_view s) { return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size())); }
+
+// Solid chess glyphs (the board draws white pieces filled white with an outline).
+inline QString pieceGlyph(chess::PieceType t) {
+    switch (t) {
+        case chess::PieceType::King: return QStringLiteral("♚");
+        case chess::PieceType::Queen: return QStringLiteral("♛");
+        case chess::PieceType::Rook: return QStringLiteral("♜");
+        case chess::PieceType::Bishop: return QStringLiteral("♝");
+        case chess::PieceType::Knight: return QStringLiteral("♞");
+        case chess::PieceType::Pawn: return QStringLiteral("♟");
+        case chess::PieceType::None: break;
+    }
+    return {};
+}
 
 inline QString gradeColor(chess::Grade g) {
     switch (g) {
