@@ -13,13 +13,13 @@
 #include "engine/uci_engine.hpp"
 #include "ui/lesson_loader.hpp"
 #include "ui/main_window.hpp"
+#include "ui/qt_settings_store.hpp"
 
 namespace {
 
 // Where to look for Stockfish, in order.
 QString findStockfish() {
-    QSettings settings("ChessCpp", "ChessCpp");
-    const QString saved = settings.value("engine/path").toString();
+    const QString saved = QString::fromStdString(chess::AppSettings::load(QtSettingsStore()).engine_path);
     if (!saved.isEmpty() && QFileInfo(saved).isExecutable()) return saved;
     if (const QString env = qEnvironmentVariable("CHESSCPP_STOCKFISH"); !env.isEmpty() && QFileInfo(env).isExecutable()) return env;
     const QDir here(QCoreApplication::applicationDirPath());
@@ -50,7 +50,7 @@ int main(int argc, char* argv[]) {
     const auto start = [&](int threads) { return chess::UciEngine::start({.exe = exe.toStdString(), .threads = threads}); };
     const auto fail = [](const std::string& why) {
         QMessageBox::critical(nullptr, "ChessCpp", QString("Could not start Stockfish:\n%1").arg(QString::fromStdString(why)));
-        QSettings("ChessCpp", "ChessCpp").remove("engine/path");  // ask again next time
+        QtSettingsStore().set("engine/path", "");  // ask again next time
         return 1;
     };
     auto player = start(1);
@@ -59,7 +59,7 @@ int main(int argc, char* argv[]) {
     if (!coach) return fail(coach.error());
     auto analyst = start(2);
     if (!analyst) return fail(analyst.error());
-    QSettings("ChessCpp", "ChessCpp").setValue("engine/path", exe);
+    QtSettingsStore().set("engine/path", exe.toStdString());
 
     auto lessons = loadLessons(":/data/lessons.json");
     if (!lessons) QMessageBox::warning(nullptr, "ChessCpp", QString::fromStdString(lessons.error()));
@@ -68,7 +68,8 @@ int main(int argc, char* argv[]) {
                       lessons ? std::move(*lessons) : std::vector<chess::Lesson>{});
     window.show();
 
-    // Smoke test: ChessCpp --screenshot out.png [--moves e2e4,g1f3] [--tab 1] [--lesson 3]
+    // Smoke test: ChessCpp --screenshot out.png [--moves e2e4,g1f3] [--rank] [--tab 1] [--lesson 3]
+    //                                          [--clock 3] [--theme Blue]
     const QStringList args = QApplication::arguments();
     const auto option = [&](const QString& name) {
         const auto i = args.indexOf(name);
@@ -76,9 +77,14 @@ int main(int argc, char* argv[]) {
     };
     if (const QString shot = option("--screenshot"); !shot.isEmpty()) {
         const QString moves = option("--moves");
-        window.runScript(moves.isEmpty() ? QStringList{} : moves.split(QLatin1Char(',')),
-                         option("--tab").isEmpty() ? -1 : option("--tab").toInt(),
-                         option("--lesson").isEmpty() ? -1 : option("--lesson").toInt(), args.contains("--rank"), shot);
+        const auto number = [&](const QString& name) { return option(name).isEmpty() ? -1 : option(name).toInt(); };
+        window.runScript({.moves = moves.isEmpty() ? QStringList{} : moves.split(QLatin1Char(',')),
+                          .tab = number("--tab"),
+                          .lesson = number("--lesson"),
+                          .rank = args.contains("--rank"),
+                          .clock = number("--clock"),
+                          .theme = option("--theme"),
+                          .screenshot = shot});
     }
     return QApplication::exec();
 }

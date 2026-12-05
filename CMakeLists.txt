@@ -46,9 +46,16 @@ add_library(chess_engine
 )
 target_link_libraries(chess_engine PUBLIC chess_core Threads::Threads)
 
-# chess_app: application logic without any UI (coach, levels, lessons).
+# chess_app: application logic without any UI (coach, game and lesson
+# controllers, clocks, undo/redo, settings). No Qt: tested with fake engines.
 add_library(chess_app
     src/app/coach.cpp
+    src/app/clock.cpp
+    src/app/commands.cpp
+    src/app/game_controller.cpp
+    src/app/lesson_controller.cpp
+    src/app/ranking.cpp
+    src/app/settings.cpp
 )
 target_link_libraries(chess_app PUBLIC chess_engine)
 
@@ -104,7 +111,11 @@ if(CHESSCPP_HAS_ASIO)
     target_compile_definitions(asio_engine_tests PRIVATE CHESSCPP_HUNG_ENGINE="$<TARGET_FILE:hung_engine>")
     add_dependencies(asio_engine_tests hung_engine)
 endif()
-chess_test(app_tests track7 tests/app_tests.cpp)
+chess_test(app_tests track7
+    tests/app_tests.cpp
+    tests/clock_tests.cpp
+    tests/game_controller_tests.cpp
+    tests/lesson_controller_tests.cpp)
 
 # Track 12: persistence (chess_storage, chess_db, storage_tests); needs SQLite.
 add_subdirectory(src/storage)
