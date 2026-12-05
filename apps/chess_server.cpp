@@ -95,8 +95,8 @@ int main(int argc, char** argv) {
         else if (arg == "--db") db_path = value();
         else if (arg == "--tls-cert") cert_file = value();
         else if (arg == "--tls-key") key_file = value();
-        else if (arg == "--threads") options.threads = number_arg<int>(arg, value(), 256);
-        else if (arg == "--idle-timeout") options.idle_timeout = std::chrono::seconds(number_arg<int>(arg, value(), 86400));
+        else if (arg == "--threads") options.threads = static_cast<int>(number_arg<unsigned>(arg, value(), 256));
+        else if (arg == "--idle-timeout") options.idle_timeout = std::chrono::seconds(number_arg<unsigned>(arg, value(), 86400));
         else if (arg == "--announce") announce = true;
         else if (arg == "--quiet") quiet = true;
         else return usage();
