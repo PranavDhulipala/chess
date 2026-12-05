@@ -43,6 +43,15 @@ if(CHESSCPP_STOCKFISH)
         VERBATIM)
 endif()
 
+# The bundled NNUE network (track 10), next to the app in nnue/, where the
+# engine looks first (search::network_candidates). Installed to share/chesscpp/nnue.
+set(_network "${PROJECT_SOURCE_DIR}/data/nnue/chesscpp-768.nnue")
+add_custom_command(TARGET chesscpp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:chesscpp>/nnue"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_network}" "$<TARGET_FILE_DIR:chesscpp>/nnue/"
+    VERBATIM)
+install(FILES "${_network}" DESTINATION share/chesscpp/nnue)
+
 # On Windows, copy the Qt DLLs next to the exe so it runs from the build folder.
 if(WIN32)
     find_program(WINDEPLOYQT windeployqt HINTS "${Qt6_DIR}/../../../bin")

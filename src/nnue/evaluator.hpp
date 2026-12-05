@@ -71,6 +71,8 @@ public:
     // Incremental (see the top of this file).
     void reset(const Position& root);
     void push(const Position& before, const Move& m);
+    // A null move (the search's "pass"): same pieces, the other side to move.
+    void push_null();
     void pop();
     int evaluate_incremental() const { return to_centipawns(evaluate_incremental_raw()); }
     std::int32_t evaluate_incremental_raw() const;

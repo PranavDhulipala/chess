@@ -5,7 +5,9 @@
 //
 // Player specs (comma-separated):
 //   own[,threads=N][,hash=MB][,tt=0][,qs=0][,pvs=0][,mvvlva=0][,killers=0][,history=0][,nmp=0][,lmr=0][,skill=N]
-//       our engine, in-process (OwnEngine); features switched off with =0; skill N caps the depth at 1 + N/2
+//      [,nnue=0|1|<file>]
+//       our engine, in-process (OwnEngine); features switched off with =0; skill N caps the depth at 1 + N/2;
+//       nnue: 1 (default) the bundled network if it loads, else PeSTO; 0 PeSTO; <file> another network
 //   uci=<path>[,skill=N][,elo=N][,threads=N]
 //       any UCI engine as a child process (UciEngine): Stockfish, chesscpp_engine ...
 //
@@ -23,6 +25,7 @@
 
 #include "engine/uci_engine.hpp"
 #include "match/match.hpp"
+#include "search/nnue_evaluator.hpp"
 #include "search/own_engine.hpp"
 
 namespace {
@@ -49,6 +52,8 @@ std::expected<match::Player, std::string> parse_player(const std::string& spec) 
     p.name = spec;
     if (parts[0] == "own") {
         search::Options options;
+        search::EvalChoice eval;
+        bool nnue_asked = false;  // nnue=1|file given: then a missing network is an error
         for (std::size_t i = 1; i < parts.size(); ++i) {
             const auto kv = split(parts[i], '=');
             if (kv.size() != 2) return std::unexpected("bad option " + parts[i]);
@@ -65,9 +70,17 @@ std::expected<match::Player, std::string> parse_player(const std::string& spec) 
             else if (kv[0] == "nmp") f.null_move = on;
             else if (kv[0] == "lmr") f.late_move_reductions = on;
             else if (kv[0] == "skill") p.strength = Strength::skill(to_int(kv[1]));  // depth 1 + skill/2
-            else return std::unexpected("unknown option " + kv[0]);
+            else if (kv[0] == "nnue") {
+                eval.use_nnue = kv[1] != "0";
+                nnue_asked = eval.use_nnue;
+                if (kv[1] != "0" && kv[1] != "1") eval.eval_file = kv[1];
+            } else return std::unexpected("unknown option " + kv[0]);
         }
-        p.make = [options] { return std::make_unique<OwnEngine>(options); };
+        // Load once up front (and say what was loaded); each engine gets its own clone.
+        auto setup = std::make_shared<search::EvalSetup>(search::make_evaluator(eval));
+        std::cerr << spec << ": evaluation " << setup->description << '\n';
+        if (nnue_asked && !setup->nnue) return std::unexpected(spec + ": " + setup->description);
+        p.make = [options, setup] { return std::make_unique<OwnEngine>(options, setup->evaluator->clone()); };
         return p;
     }
     if (parts[0].starts_with("uci=")) {

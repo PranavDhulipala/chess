@@ -79,6 +79,7 @@ public:
         keys_.reserve(history.size() + MaxPly + 2);
         keys_.assign(history.begin(), history.end());
         keys_.push_back(root.hash());
+        eval_->reset(root);
         limits_ = limits;
         start_ = start;
         budget_ = budget;
@@ -101,6 +102,31 @@ private:
     int qsearch(int alpha, int beta, int ply);
     void score_moves(const MoveList& moves, std::array<int, MoveList::Capacity>& scores, const Move& tt_move, int ply) const;
     void update_quiet_stats(const Move& best, std::span<const Move> tried, int depth, int ply);
+
+    // Make/unmake keep the position, the repetition keys and the evaluator
+    // (NNUE accumulators) in step. The evaluator hears of a move first.
+    UndoInfo make_move(const Move& m) {
+        eval_->push(pos_, m);
+        const UndoInfo undo = pos_.do_move(m);
+        keys_.push_back(pos_.hash());
+        return undo;
+    }
+    void unmake_move(const Move& m, const UndoInfo& undo) {
+        keys_.pop_back();
+        pos_.undo_move(m, undo);
+        eval_->pop();
+    }
+    UndoInfo make_null_move() {
+        eval_->push_null();
+        const UndoInfo undo = pos_.do_null_move();
+        keys_.push_back(pos_.hash());
+        return undo;
+    }
+    void unmake_null_move(const UndoInfo& undo) {
+        keys_.pop_back();
+        pos_.undo_null_move(undo);
+        eval_->pop();
+    }
 
     // Counts a node; on the main thread, checks the clock now and then.
     void count_node(int ply) {
@@ -251,11 +277,9 @@ int Worker::qsearch(int alpha, int beta, int ply) {
     for (std::size_t i = 0; i < moves.size(); ++i) {
         pick_best(moves, scores, i);
         const Move m = moves[i];
-        const UndoInfo undo = pos_.do_move(m);
-        keys_.push_back(pos_.hash());
+        const UndoInfo undo = make_move(m);
         const int score = -qsearch(-beta, -alpha, ply + 1);
-        keys_.pop_back();
-        pos_.undo_move(m, undo);
+        unmake_move(m, undo);
         if (stopped()) return 0;
         if (score > best) {
             best = score;
@@ -316,11 +340,9 @@ int Worker::negamax(int alpha, int beta, int depth, int ply, bool null_allowed) 
         // BEGIN SOLUTION(track9): Null move: if eval >= beta and we have a piece, pass (do_null_move), search depth-1-R with a null window around beta, cut off on a fail high.
         if (eval_->evaluate(pos_) >= beta && has_non_pawn_material(pos_, pos_.side_to_move())) {
             const int r = 2 + depth / 6;
-            const UndoInfo undo = pos_.do_null_move();
-            keys_.push_back(pos_.hash());
+            const UndoInfo undo = make_null_move();
             const int score = -negamax(-beta, -beta + 1, depth - 1 - r, ply + 1, false);
-            keys_.pop_back();
-            pos_.undo_null_move(undo);
+            unmake_null_move(undo);
             if (stopped()) return 0;
             if (score >= beta) return is_mate(score) ? beta : score;  // don't trust a mate found by passing
         }
@@ -346,8 +368,7 @@ int Worker::negamax(int alpha, int beta, int depth, int ply, bool null_allowed) 
         const bool quiet = !pos_.is_capture(m) && m.flag != MoveFlag::Promotion;
         const bool killer = same_move(m, killers[0]) || same_move(m, killers[1]);
 
-        const UndoInfo undo = pos_.do_move(m);
-        keys_.push_back(pos_.hash());
+        const UndoInfo undo = make_move(m);
         const bool gives_check = pos_.in_check();
         const int new_depth = depth - 1;
         int score = 0;
@@ -376,8 +397,7 @@ int Worker::negamax(int alpha, int beta, int depth, int ply, bool null_allowed) 
         // STUB score = -negamax(-beta, -alpha, new_depth, ply + 1, true);
         // END SOLUTION
 
-        keys_.pop_back();
-        pos_.undo_move(m, undo);
+        unmake_move(m, undo);
         if (stopped()) return 0;
 
         if (score > best) {
@@ -454,6 +474,11 @@ Search::Search(Options options, std::unique_ptr<Evaluator> evaluator)
 }
 
 Search::~Search() = default;
+
+void Search::set_evaluator(std::unique_ptr<Evaluator> evaluator) {
+    evaluator_ = evaluator ? std::move(evaluator) : std::make_unique<PestoEvaluator>();
+    set_threads(options_.threads);  // every worker clones the new one
+}
 
 void Search::set_threads(int threads) {
     options_.threads = std::clamp(threads, 1, 256);

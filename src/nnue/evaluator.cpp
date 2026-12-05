@@ -108,6 +108,12 @@ void Evaluator::push(const Position& before, const Move& m) {
     // END SOLUTION
 }
 
+void Evaluator::push_null() {
+    assert(!stack_.empty() && "call reset() first");
+    stack_.push_back(stack_.back());
+    stack_.back().side_to_move = ~stack_.back().side_to_move;
+}
+
 void Evaluator::pop() {
     assert(stack_.size() > 1 && "pop() without push()");
     stack_.pop_back();
