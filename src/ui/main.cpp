@@ -10,8 +10,10 @@
 #include <QSettings>
 #include <QStandardPaths>
 
+#include "chesscpp/version.hpp"
 #include "engine/uci_engine.hpp"
 #include "search/own_engine.hpp"
+#include "security/crash_handler.hpp"
 #include "ui/lesson_loader.hpp"
 #include "ui/main_window.hpp"
 #include "ui/qt_settings_store.hpp"
@@ -36,6 +38,8 @@ QString findStockfish() {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+    // Track 11: opt-in crash reports (minidumps on Windows) into $CHESSCPP_CRASH_DIR.
+    chess::security::install_crash_handler_from_env(chess::version::full);
     QApplication app(argc, argv);
     QApplication::setApplicationName("ChessCpp");
 

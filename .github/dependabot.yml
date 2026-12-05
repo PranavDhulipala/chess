@@ -1,0 +1,27 @@
+# Dependabot (track 11): weekly pull requests that bump what we depend on.
+#
+# Covered: GitHub Actions used by the workflows, and the base images of the
+# Dockerfiles. Not covered: vcpkg (Dependabot has no vcpkg support). The
+# C++ libraries are pinned by vcpkg.json's "builtin-baseline" (a vcpkg commit);
+# bump it by hand, about monthly and whenever the release workflow's SBOM scan
+# reports a fixed vulnerability:
+#   git -C <vcpkg> pull && git -C <vcpkg> rev-parse HEAD   -> new baseline
+#   then build and test in manifest mode before committing the change.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: docker

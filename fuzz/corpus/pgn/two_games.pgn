@@ -1,0 +1,9 @@
+[Event "One"]
+[Result "1/2-1/2"]
+
+1. d4 d5 1/2-1/2
+
+[Event "Two"]
+[Result "0-1"]
+
+1. f3 e5 2. g4 Qh4# 0-1

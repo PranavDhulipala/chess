@@ -3,6 +3,8 @@
 #include <format>
 #include <future>
 
+#include "security/tls_config.hpp"
+
 #ifdef __linux__
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -115,41 +117,43 @@ constexpr auto TlsOptions = asio::ssl::context::default_workarounds | asio::ssl:
                             asio::ssl::context::no_tlsv1_1 | asio::ssl::context::single_dh_use;
 }
 
+// Track 11: both contexts go through security::harden_*_context (TLS 1.2+,
+// AEAD ciphers only, no compression or renegotiation, key/certificate match
+// checked, peer verification on) so the server and every other TLS user in
+// ChessCpp share one reviewed configuration.
 std::expected<std::shared_ptr<asio::ssl::context>, std::string> make_server_tls(const TlsServerConfig& config) {
     auto ctx = std::make_shared<asio::ssl::context>(asio::ssl::context::tls_server);
-    std::error_code ec;
-    ctx->set_options(TlsOptions, ec);
-    ctx->use_certificate_chain(asio::buffer(config.certificate_chain_pem), ec);
-    if (ec) return std::unexpected("bad server certificate: " + ec.message());
-    ctx->use_private_key(asio::buffer(config.private_key_pem), asio::ssl::context::pem, ec);
-    if (ec) return std::unexpected("bad server private key: " + ec.message());
+    auto hardened = security::harden_server_context(
+        ctx->native_handle(), {.cert_pem = config.certificate_chain_pem, .key_pem = config.private_key_pem});
+    if (!hardened) return std::unexpected("bad server certificate or key: " + hardened.error());
     return ctx;
 }
 
 std::expected<std::shared_ptr<asio::ssl::context>, std::string> make_client_tls(const TlsClientConfig& config) {
     auto ctx = std::make_shared<asio::ssl::context>(asio::ssl::context::tls_client);
-    std::error_code ec;
-    ctx->set_options(TlsOptions, ec);
     if (!config.verify) {
+        std::error_code ec;
+        ctx->set_options(TlsOptions, ec);
         ctx->set_verify_mode(asio::ssl::verify_none, ec);
         return ctx;
     }
-    ctx->set_verify_mode(asio::ssl::verify_peer, ec);
-    if (config.ca_pem.empty()) {
-        ctx->set_default_verify_paths(ec);
-    } else {
-        ctx->add_certificate_authority(asio::buffer(config.ca_pem), ec);
-    }
-    if (ec) return std::unexpected("bad CA certificate: " + ec.message());
+    auto hardened = security::harden_client_context(ctx->native_handle(), {.ca_pem = config.ca_pem});
+    if (!hardened) return std::unexpected("bad CA certificate: " + hardened.error());
     return ctx;
 }
 
 void prepare_client_tls(asio::ssl::stream<tcp::socket>& stream, const std::string& server_name, bool verify) {
-    // SNI: tell the server which name we want (one IP may host many sites).
-    SSL_set_tlsext_host_name(stream.native_handle(), server_name.c_str());
+    if (!verify) {
+        // SNI only: tell the server which name we want (one IP may host many sites).
+        SSL_set_tlsext_host_name(stream.native_handle(), server_name.c_str());
+        return;
+    }
     // The CA check alone proves "some CA signed this"; the name check proves
-    // "...for the host I meant". Without it any valid certificate would do.
-    if (verify) stream.set_verify_callback(asio::ssl::host_name_verification(server_name));
+    // "...for the host I meant". expect_peer_host sends SNI and makes OpenSSL
+    // check the name (or the IP address) during the handshake.
+    if (!security::expect_peer_host(stream.native_handle(), server_name)) {
+        stream.set_verify_callback([](bool, asio::ssl::verify_context&) { return false; });  // fail closed
+    }
 }
 
 }  // namespace chess::net

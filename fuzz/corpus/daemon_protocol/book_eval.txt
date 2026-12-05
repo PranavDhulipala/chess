@@ -1,0 +1,2 @@
+book rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+eval 4k3/8/8/8/8/8/8/3QK3 w - - 0 1
