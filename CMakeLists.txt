@@ -108,7 +108,12 @@ add_library(chess_app
     src/app/clock.cpp
     src/app/commands.cpp
     src/app/game_controller.cpp
+    src/app/game_mode.cpp
+    src/app/handicap.cpp
+    src/app/json.cpp
     src/app/lesson_controller.cpp
+    src/app/practice.cpp
+    src/app/puzzle_run.cpp
     src/app/ranking.cpp
     src/app/settings.cpp
 )
@@ -294,6 +299,9 @@ add_subdirectory(fuzz)
 # Stockfish 960); practice_tests: scenarios, handicaps, game modes.
 chess_test(variant_tests track13 TIMEOUT 180 tests/variant_tests.cpp tests/variant_engine_tests.cpp)
 target_link_libraries(variant_tests PRIVATE chess_own_engine)
+chess_test(practice_tests track13 TIMEOUT 600 tests/practice_tests.cpp)
+target_link_libraries(practice_tests PRIVATE chess_own_engine)
+target_compile_definitions(practice_tests PRIVATE CHESSCPP_DATA_DIR="${PROJECT_SOURCE_DIR}/data")
 
 # End to end: run the real program, check what it prints. PASS_REGULAR_EXPRESSION
 # replaces the exit-code check, so error paths can be tested too.
