@@ -4,13 +4,17 @@
 the Hill, Three-check, Atomic, Crazyhouse) without slowing standard chess
 down, teach both engines which variants they play, and the app logic for
 practice scenarios with goals, handicap games, time controls and a timed
-puzzle run.
+puzzle run. Part 2 puts it on screen: a New game dialog, a handicap editor,
+crazyhouse pockets you can drop from, and a Practice tab.
 
 **You will learn** how to extend a hot data structure without paying for it
 on the common path (`[[unlikely]]` branches, state kept out of the way,
 measuring before and after), how perft proves move generators correct
 against published numbers, composable rule objects (goals), and how to keep
-asynchronous engine callbacks safe (generations and alive tokens).
+asynchronous engine callbacks safe (generations and alive tokens). In part 2:
+keeping screen logic testable without a window (the widget only binds a
+Qt-free model), routing work to whichever engine can do it, and drag and
+drop between widgets.
 
 ```text
 python tools/make_exercise.py --track 13 --out ../track13
@@ -110,6 +114,95 @@ the scenario check run.
 
 Write the results in `docs/labs/track13.md`.
 
+## Part 2: the screens
+
+Part 1 has no widgets. Part 2 binds it to the Qt app, and keeps every decision
+in `src/app` where a GoogleTest can reach it (`play_modes_tests`, label
+`track13`). The widgets in `src/ui` only show what the models say.
+
+| Screen | Model (Qt-free, tested) | Widget |
+| --- | --- | --- |
+| New game dialog | `NewGameOptions`, `plan_game`, `choose_engine` (`app/new_game.hpp`) | `NewGameDialog` |
+| Handicap editor | `HandicapDraft` (`app/new_game.hpp`) | the small board in `NewGameDialog` |
+| Pockets, drops, 960 castling clicks | `pocket_slots`, `drop_targets`, `moves_between` (`app/board_input.hpp`) | `PlayerBar`, `BoardWidget` |
+| Practice tab | `PracticeController`, `group_scenarios`, `practice_progress` (`app/practice_view.hpp`) | `PracticePanel` |
+| Puzzle run | `PuzzleRun`, `PuzzleRunScore` | `PracticePanel` (page 3) |
+| Coach in every variant | `VariantRouter` (`app/variant_router.hpp`) | `MainWindow` |
+
+What the screens do:
+
+- **New game** (Game → New game…, Ctrl+N): variant (a Chess960 number or
+  random), side (White, Black, Random), time control (bullet to classical
+  presets, or custom minutes plus increment, or untimed), opponent and
+  strength. If Stockfish can't play the variant, the dialog says so and our
+  engine plays it. Playing Black flips the board and the engine moves first.
+  The last choice is stored (`newgame/*` in the settings). Rematch (Ctrl+R)
+  starts the same setup again.
+- **Handicap**: a preset (queen, rook, knight, two pieces, pawn and move), or
+  click the computer's pieces off the small board. `plan_game` checks the
+  result before Start is enabled.
+- **Variants on the board**: the bars above and below the board show each
+  side's crazyhouse pocket (click a piece then a square, or drag it), the
+  three-check counters, and a one-line rule reminder. The KotH centre is
+  tinted. In Chess960 you castle by moving the king onto its rook (or onto
+  its target square). Each variant ending has its own game-over message.
+- **Practice tab**: scenarios grouped by category, each with its text and
+  goal. While you play: moves left, and the verdict (reached, or not reached
+  and why). Hint, Retry, Next. Opening traps are fixed lines.
+- **Puzzle run**: N minutes, score, streak, best streak; the run ends when
+  time is up or after three strikes.
+
+### Steps (part 2)
+
+11. **`choose_engine`** (`src/app/new_game.cpp`): keep the preferred engine
+    if it plays the variant, else ours, with the reason. Tests: `ChooseEngine.*`.
+12. **`HandicapDraft::toggle`**: only the giver's pieces, never the king;
+    store squares in White's terms. Tests: `HandicapDraft.*`.
+13. **`plan_game`**: mode, validation, side, start position, engine. Tests:
+    `PlanGame.*`, `NewGameOptions.*`.
+14. **`VariantRouter::route`** (`src/app/variant_router.hpp`). Tests:
+    `VariantRouter.*`.
+15. **`drop_targets` and `moves_between`** (`src/app/board_input.cpp`): what
+    a click on the board means in crazyhouse and Chess960. Tests: `BoardInput.*`.
+16. **`practice_progress` and `PuzzleRunScore::record`**
+    (`src/app/practice_view.cpp`). Tests: `PracticeView.*`, `PuzzleRunScore.*`.
+
+Then look at the result:
+
+```text
+ChessCpp --screenshot black.png --side black                  # flipped, the engine has moved
+ChessCpp --screenshot zh.png --variant crazyhouse --opponent own --moves e2e4,d2d4,f1c4
+ChessCpp --screenshot koth.png --variant koth --time 3+2
+ChessCpp --screenshot dialog.png --handicap knight --new-game-dialog
+ChessCpp --screenshot drop.png --practice crazyhouse-drop-mate --moves R@a8
+ChessCpp --screenshot run.png --puzzle-run 3 --moves b5c7
+```
+
+### Definition of done (part 2)
+
+- `play_modes_tests` passes, and `ctest -L track13` passes as a whole.
+- Every screenshot above shows what its comment says: the pockets have the
+  captured pieces, the practice verdict appears, the puzzle run counts.
+- The app still runs without Stockfish (`--no-stockfish`): every variant is
+  played and coached by our engine.
+- No new warnings; `ui → app → engine → core` holds (nothing in `src/app`
+  includes Qt).
+
+### Labs (part 2)
+
+4. **Who coaches crazyhouse?** Start a crazyhouse game and watch the eval
+   bar. Which engine produced it? Trace a request from `refreshEval` through
+   `GameController`, the `VariantRouter` and into the engine. Why must the
+   analysis cache key include the variant? (Hint: an atomic FEN reads
+   exactly like a standard one.)
+5. **Drag and drop across widgets.** The pocket starts a `QDrag` with a
+   custom MIME type and the board accepts it. What happens if you drop onto
+   a square where the drop is illegal? Onto another application? Change the
+   MIME type on one side only and see what breaks.
+6. **Make a scenario fail on purpose.** Play
+   `--practice trap-bishop-a2 --moves h2h3,h3h4,h4h5`: what reason does the
+   verdict give? Where in the goal code does that text come from?
+
 ## Interview questions this track answers
 
 - How do you add a feature to a hot path without slowing the common case,
@@ -120,3 +213,8 @@ Write the results in `docs/labs/track13.md`.
   per combination?
 - An engine callback arrives after the user restarted the exercise. How do
   you stop it from playing a move in the new game?
+- How do you test a dialog's logic without opening a window?
+- Two engines each play some variants. Where do you put the decision of who
+  plays what, so neither the UI nor the engines need to know?
+- A cache keyed by FEN starts returning wrong answers after you add
+  variants. Why, and what is the fix?
