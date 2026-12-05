@@ -62,6 +62,8 @@ public:
         for (auto& p : all) p.done(std::unexpected(std::string("cancelled")));
     }
 
+    bool supports(Variant) const override { return true; }  // track 13: plays whatever it is told
+
     std::size_t pending() const { return pending_.size(); }
     const SearchRequest& request(std::size_t i = 0) const { return pending_.at(i).request; }
     int cancels() const { return cancels_; }
@@ -70,7 +72,7 @@ public:
     void reply(std::string uci = {}, Score score = Score::cp(0)) {
         auto p = std::move(pending_.front());
         pending_.erase(pending_.begin());
-        const auto pos = Position::from_fen(p.request.fen);
+        const auto pos = Position::from_fen(p.request.fen, p.request.variant);
         if (uci.empty()) uci = to_uci(pos->legal_moves().front());
         SearchResult r;
         r.bestmove = uci;
