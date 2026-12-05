@@ -1,5 +1,6 @@
 # Written by rollback.sh: the local release history (and its dry-run twin).
 .release-history
 .release-history.dry-run
+*.lock
 # Local secrets for compose (POSTGRES_PASSWORD, GRAFANA_ADMIN_PASSWORD).
 .env
