@@ -64,6 +64,7 @@ enum class MoveFlag : std::uint8_t {
     CastleKing,   // O-O
     CastleQueen,  // O-O-O
     Promotion,    // pawn reaches the last rank; see Move::promotion
+    Drop,         // crazyhouse (track 13): a piece from the pocket is put on `to`; see Move::drop
 };
 
 struct Move {
@@ -71,6 +72,15 @@ struct Move {
     Square to = NoSquare;
     PieceType promotion = PieceType::None;
     MoveFlag flag = MoveFlag::Normal;
+
+    // Track 13: a crazyhouse drop is encoded as from == to (the square is
+    // empty, so code that looks at at(from) sees no piece) with the dropped
+    // piece type in `promotion`. Reusing that field keeps sizeof(Move) and the
+    // 16-bit PackedMove / TT encodings unchanged. Always test `flag` (or
+    // is_drop()) before reading `promotion` as a promotion piece.
+    static constexpr Move drop(PieceType t, Square to) { return {to, to, t, MoveFlag::Drop}; }
+    constexpr bool is_drop() const { return flag == MoveFlag::Drop; }
+    constexpr PieceType dropped() const { return is_drop() ? promotion : PieceType::None; }
 
     constexpr bool operator==(const Move&) const = default;
 };

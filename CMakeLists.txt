@@ -63,6 +63,7 @@ endif()
 add_library(chess_core ${_chess_core_kind}
     src/core/types.cpp
     src/core/position.cpp
+    src/core/position_variant.cpp
     src/core/notation.cpp
     src/core/game.cpp
     src/core/perft.cpp
@@ -265,6 +266,11 @@ target_compile_definitions(track3_tests PRIVATE
     CHESSCPP_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
 
 add_subdirectory(fuzz)
+
+# Track 13: game modes, variants and practice. variant_tests: the rules in
+# chess_core (perft against published numbers); variant_engine_tests: the
+# own engine on variants; practice_tests: scenarios, handicaps, game modes.
+chess_test(variant_tests track13 TIMEOUT 180 tests/variant_tests.cpp)
 
 # End to end: run the real program, check what it prints. PASS_REGULAR_EXPRESSION
 # replaces the exit-code check, so error paths can be tested too.

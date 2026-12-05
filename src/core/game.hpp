@@ -19,9 +19,17 @@ enum class EndReason { None, Checkmate, Stalemate, FiftyMoveRule, ThreefoldRepet
 struct GameResult {
     Outcome outcome = Outcome::Ongoing;
     EndReason reason = EndReason::None;
+    // Track 13: a variant rule ended the game (reason stays None then).
+    VariantEnd variant = VariantEnd::None;
     bool operator==(const GameResult&) const = default;
 };
-CHESS_CORE_API std::string to_string(const GameResult& r);  // e.g. "1-0 (checkmate)"
+CHESS_CORE_API std::string to_string(const GameResult& r);  // e.g. "1-0 (checkmate)", "1-0 (three checks)"
+
+// What one position says about the game, without its history (so no
+// repetitions): a variant win (king on the hill, third check, king exploded),
+// checkmate, stalemate, the 50-move rule or insufficient material.
+// Game::result() adds threefold repetition.
+CHESS_CORE_API GameResult game_result(const Position& pos);
 
 class CHESS_CORE_API Game {
 public:

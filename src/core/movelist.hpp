@@ -2,10 +2,12 @@
 // Allocation-free move storage (track 2).
 //
 // MoveList: a fixed-capacity list on the stack. No chess position has more
-// than 218 legal moves, so 256 slots always suffice and the move generator
-// never touches the heap. The slots are left uninitialised (a union member is
-// not constructed until we construct it), so creating a MoveList costs nothing,
-// unlike std::array<Move, 256> which would initialise 256 moves every node.
+// than 218 legal moves, but crazyhouse (track 13) can pass 300: every piece in
+// hand may be dropped on every empty square. So 512 slots, and the move
+// generator never touches the heap. The slots are left uninitialised (a union
+// member is not constructed until we construct it), so creating a MoveList
+// costs nothing, unlike std::array<Move, 512> which would initialise 512 moves
+// every node; the unused tail is never touched, so it costs stack space only.
 //
 // PackedMove: the same information as Move in 16 bits, for when moves are
 // stored by the million (transposition tables, opening books, game databases).
@@ -24,7 +26,7 @@ namespace chess {
 
 class MoveList {
 public:
-    static constexpr std::size_t Capacity = 256;
+    static constexpr std::size_t Capacity = 512;
     using value_type = Move;
     using iterator = Move*;
     using const_iterator = const Move*;
@@ -33,7 +35,7 @@ public:
     MoveList(const MoveList& other) noexcept { *this = other; }
     MoveList& operator=(const MoveList& other) noexcept {
         size_ = other.size_;
-        std::copy_n(other.moves_, size_, moves_);  // copy only the live moves, not all 256
+        std::copy_n(other.moves_, size_, moves_);  // copy only the live moves, not all of them
         return *this;
     }
     ~MoveList() = default;  // Move is trivially destructible: nothing to do
@@ -79,7 +81,8 @@ class PackedMove {
 public:
     constexpr PackedMove() = default;
 
-    // kind: 0 normal, 1 double push, 2 en passant, 3 O-O, 4 O-O-O, 8..11 promotion to N, B, R, Q.
+    // kind: 0 normal, 1 double push, 2 en passant, 3 O-O, 4 O-O-O, 8..11 promotion to N, B, R, Q;
+    // track 13 drops: 5 pawn, 12..15 N, B, R, Q (from == to).
     // BEGIN SOLUTION(track2): Pack a Move into 16 bits and unpack it again.
     static constexpr PackedMove pack(const Move& m) {
         std::uint16_t kind = 0;
@@ -92,13 +95,21 @@ public:
             case MoveFlag::Promotion:
                 kind = static_cast<std::uint16_t>(8 + std::to_underlying(m.promotion) - std::to_underlying(PieceType::Knight));
                 break;
+            case MoveFlag::Drop:  // track 13: 5 = pawn drop, 12..15 = knight..queen drop
+                kind = static_cast<std::uint16_t>(m.promotion == PieceType::Pawn
+                                                      ? 5
+                                                      : 12 + std::to_underlying(m.promotion) - std::to_underlying(PieceType::Knight));
+                break;
         }
         return PackedMove{static_cast<std::uint16_t>(m.from | (m.to << 6) | (kind << 12))};
     }
     constexpr Move unpack() const {
         Move m{bits_ & 63, (bits_ >> 6) & 63};
         const int kind = bits_ >> 12;
-        if (kind >= 8) {
+        if (kind == 5 || kind >= 12) {
+            m.flag = MoveFlag::Drop;
+            m.promotion = kind == 5 ? PieceType::Pawn : static_cast<PieceType>(std::to_underlying(PieceType::Knight) + kind - 12);
+        } else if (kind >= 8) {
             m.flag = MoveFlag::Promotion;
             m.promotion = static_cast<PieceType>(std::to_underlying(PieceType::Knight) + kind - 8);
         } else {

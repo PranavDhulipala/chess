@@ -7,10 +7,22 @@
 namespace chess {
 
 std::string to_uci(const Move& m) {
+    if (m.is_drop()) return std::format("{}@{}", piece_letter(m.dropped()), square_name(m.to));  // track 13: "N@e4"
     std::string s = square_name(m.from) + square_name(m.to);
     if (m.promotion != PieceType::None)
         s += static_cast<char>(std::tolower(static_cast<unsigned char>(piece_letter(m.promotion))));
     return s;
+}
+
+std::string to_uci(const Position& pos, const Move& m, bool chess960) {
+    const bool castle = m.flag == MoveFlag::CastleKing || m.flag == MoveFlag::CastleQueen;
+    if (!castle) return to_uci(m);
+    const bool king_side = m.flag == MoveFlag::CastleKing;
+    const Square king_to = make_square(king_side ? 6 : 2, rank_of(m.from));
+    if (!chess960) return square_name(m.from) + square_name(king_to);
+    const auto right = pos.side_to_move() == Color::White ? (king_side ? WhiteKingSide : WhiteQueenSide)
+                                                          : (king_side ? BlackKingSide : BlackQueenSide);
+    return square_name(m.from) + square_name(pos.castling_rook(right));
 }
 
 std::optional<Move> parse_uci(const Position& pos, std::string_view uci) {
@@ -19,7 +31,16 @@ std::optional<Move> parse_uci(const Position& pos, std::string_view uci) {
     MoveList legal;
     pos.generate(legal);
     for (const Move& m : legal)
-        if (to_uci(m) == wanted) return m;
+        if (m.is_drop() ? wanted == std::format("{}@{}", static_cast<char>(std::tolower(piece_letter(m.dropped()))),
+                                                 square_name(m.to))
+                        : to_uci(m) == wanted)
+            return m;
+    // Track 13: a Chess960 position also accepts castling written as the
+    // king's two-square move ("e1g1"), when no other move reads the same.
+    if (pos.variant() == Variant::Chess960)
+        for (const Move& m : legal)
+            if ((m.flag == MoveFlag::CastleKing || m.flag == MoveFlag::CastleQueen) && to_uci(pos, m, false) == wanted)
+                return m;
     return std::nullopt;
 }
 
@@ -27,7 +48,9 @@ std::string to_san(const Position& pos, const Move& m) {
     const Piece piece = pos.at(m.from);
     std::string san;
 
-    if (m.flag == MoveFlag::CastleKing) {
+    if (m.is_drop()) {  // track 13: "N@e4", "@e4" style is also common for pawns; we always name the piece
+        san = std::format("{}@{}", piece_letter(m.dropped()), square_name(m.to));
+    } else if (m.flag == MoveFlag::CastleKing) {
         san = "O-O";
     } else if (m.flag == MoveFlag::CastleQueen) {
         san = "O-O-O";
