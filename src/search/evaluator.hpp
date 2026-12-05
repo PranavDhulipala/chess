@@ -3,9 +3,15 @@
 // the side to move's point of view.
 //
 // The search only ever talks to an `Evaluator`, so evaluations are
-// interchangeable: the hand-tuned PeSTO tables here, an NNUE network in
-// track 10, or a fake in a test. Each search thread gets its own clone(), so
-// an evaluator may keep per-thread state (NNUE accumulators) without locks.
+// interchangeable: the hand-tuned PeSTO tables here, an NNUE network from
+// track 10 (nnue_evaluator.hpp), or a fake in a test. Each search thread gets
+// its own clone(), so an evaluator may keep per-thread state (NNUE
+// accumulators) without locks.
+//
+// Incremental evaluators follow the search's make/unmake: the search calls
+// reset(root) once per search, push() *before* every do_move, push_null()
+// before every null move, and pop() after every undo. evaluate(pos) is then
+// always called with the position those calls describe. PeSTO ignores them.
 
 #include <memory>
 #include <string_view>
@@ -22,6 +28,11 @@ public:
     virtual std::string_view name() const = 0;
     // A copy for another search thread.
     virtual std::unique_ptr<Evaluator> clone() const = 0;
+
+    virtual void reset(const Position& /*root*/) {}
+    virtual void push(const Position& /*before*/, const Move& /*m*/) {}
+    virtual void push_null() {}
+    virtual void pop() {}
 };
 
 // PeSTO ("Piece-Square Tables Only", Ronald Friederich): material plus one

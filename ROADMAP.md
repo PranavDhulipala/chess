@@ -237,6 +237,15 @@ Set this up early so every later track uses it.
 
 *Done:* the server meets its SLO under load; a rollback works; one postmortem is written.
 
+### 13. Game modes, variants and practice
+- **Variant rules in the core:** Chess960 (castling with the king and rook on any file), King of the Hill, Three-check, Atomic, Crazyhouse (drops and pockets). Standard chess must stay exactly as fast: variant checks stay out of the hot path, and perft speed is measured before and after.
+- **Engines per variant:** Stockfish for standard and Chess960 (`UCI_Chess960`), our own engine (track 9) for the rest; the app asks which engine supports a variant.
+- **Practice with goals:** a scenario is a position, a side, an opponent and a goal checked after every move: stop the promotion, trap a piece, hold the draw, convert the win, survive N moves, opening traps.
+- **Handicap play:** remove any pieces, or pick odds presets (queen, rook, knight, pawn and move).
+- **Modes:** play as White, Black or Random; bullet, blitz, rapid, classical and correspondence time controls; puzzles and a timed puzzle run; analysis board; online play.
+
+*Done:* every variant passes published perft numbers; standard perft speed is unchanged; every scenario is checked with Stockfish; all modes can be started from the app.
+
 ## Practices throughout
 
 - **Code review:** every track lands as a pull request with a self-review checklist, then a review.

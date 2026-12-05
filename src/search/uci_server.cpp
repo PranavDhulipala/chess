@@ -83,7 +83,16 @@ std::string format_info(const Info& info) {
     return line;
 }
 
-UciServer::UciServer(Output out, Options options) : out_(std::move(out)), search_(options) {}
+UciServer::UciServer(Output out, Options options, EvalChoice eval)
+    : out_(std::move(out)), search_(options), eval_(std::move(eval)) {
+    apply_eval();
+}
+
+void UciServer::apply_eval() {
+    EvalSetup setup = make_evaluator(eval_);
+    eval_description_ = std::move(setup.description);
+    search_.set_evaluator(std::move(setup.evaluator));
+}
 
 UciServer::~UciServer() { stop_search(); }
 
@@ -143,6 +152,10 @@ void UciServer::uci() {
     send("option name UCI_Elo type spin default 1500 min 800 max 2800");
     send("option name MultiPV type spin default 1 min 1 max 1");
     for (const Switch& s : Switches) send(std::format("option name {} type check default true", s.name));
+    send(std::format("option name UseNNUE type check default {}", eval_.use_nnue ? "true" : "false"));
+    send(std::format("option name EvalFile type string default {}",
+                     eval_.eval_file.empty() ? std::string(DefaultNetworkName) : eval_.eval_file));
+    send("info string evaluation " + eval_description_);
     send("uciok");
 }
 
@@ -152,8 +165,16 @@ void UciServer::set_option(std::span<const std::string_view> words) {
     const auto value_at = std::ranges::find(words, std::string_view("value"));
     if (name_at == words.end()) return;
     const std::string name = lower(join(std::span(name_at + 1, value_at)));
-    const std::string value = value_at == words.end() ? "" : lower(join(std::span(value_at + 1, words.end())));
+    const std::string raw_value = value_at == words.end() ? "" : join(std::span(value_at + 1, words.end()));
+    const std::string value = lower(raw_value);
     wait();  // options change between searches only
+    if (name == "usennue" || name == "evalfile") {
+        if (name == "usennue") eval_.use_nnue = value != "false";
+        else eval_.eval_file = raw_value == "<empty>" ? std::string() : raw_value;  // file names keep their case
+        apply_eval();
+        send("info string evaluation " + eval_description_);
+        return;
+    }
     if (name == "hash") search_.set_hash_mb(std::clamp<std::size_t>(number<std::size_t>(value, 16), 1, 4096));
     else if (name == "threads") search_.set_threads(std::clamp(number<int>(value, 1), 1, 256));
     else if (name == "skill level") skill_level_ = std::clamp(number<int>(value, 20), 0, 20);

@@ -49,6 +49,14 @@ AppSettings AppSettings::load(const SettingsStore& store) {
     if (const auto coach = store.get("play/coach")) s.coach = *coach != "false" && *coach != "0";
     if (const auto theme = store.get("view/theme"); theme && std::ranges::find(kThemes, *theme) != kThemes.end()) s.theme = *theme;
     s.engine_path = store.get("engine/path").value_or("");
+    if (const auto o = store.get("play/opponent"); o && (*o == "stockfish" || *o == "own")) s.opponent = *o;
+    s.own_threads = int_in_range(store, "engine/own_threads", s.own_threads, 1, 64);
+    if (const auto nnue = store.get("engine/own_nnue")) s.own_nnue = *nnue != "false" && *nnue != "0";
+    s.online_host = store.get("online/host").value_or(s.online_host);
+    s.online_port = store.get("online/port").value_or(s.online_port);
+    if (const auto tls = store.get("online/tls")) s.online_tls = *tls == "true" || *tls == "1";
+    s.online_ca = store.get("online/ca").value_or("");
+    s.online_user = store.get("online/user").value_or("");
     return s;
 }
 
@@ -59,6 +67,14 @@ void AppSettings::save(SettingsStore& store) const {
     store.set("play/coach", coach ? "true" : "false");
     store.set("view/theme", theme);
     store.set("engine/path", engine_path);
+    store.set("play/opponent", opponent);
+    store.set("engine/own_threads", std::to_string(own_threads));
+    store.set("engine/own_nnue", own_nnue ? "true" : "false");
+    store.set("online/host", online_host);
+    store.set("online/port", online_port);
+    store.set("online/tls", online_tls ? "true" : "false");
+    store.set("online/ca", online_ca);
+    store.set("online/user", online_user);
 }
 
 }  // namespace chess

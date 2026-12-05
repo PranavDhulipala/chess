@@ -157,3 +157,33 @@ prefer a move that reaches a "shorter" stale mate over one that actually
 mates sooner, and can shuffle without ever delivering mate in long endings.
 That is why the unit test checks the conversion directly: a search test
 would need a position where the bug changes the move.
+
+## 6. NNUE against PeSTO (integration)
+
+The app's own engine can evaluate with the track 10 network
+(`data/nnue/chesscpp-768.nnue`) instead of PeSTO. Before making that the
+default, it has to win a match. It does not:
+
+| Match | Games | W / D / L (NNUE) | Result |
+|---|---|---|---|
+| SPRT, elo0 = 0, elo1 = 10, 40 ms/move, concurrency 6 | 21 | 1 / 0 / 20 | LLR -3.06, H0 accepted |
+| Fixed, 100 ms/move, concurrency 4 | 200 | 5 / 7 / 188 | -541 +/- 120 Elo |
+
+Speed on the same machine: about 600k nodes/s with NNUE, 930k with PeSTO.
+(The SPRT ran on a busy machine; the fixed match is the one to quote.)
+
+It is not an evaluator bug: at depth 1 the network's scores are close to
+PeSTO's in ordinary positions, and the incremental and full refreshes
+agree (`nnue_tests`). The network is the problem. It was trained on
+positions from random games, labelled by material + piece-square tables
+(25 cp mean error). So it only imitates PeSTO, worse, and positions from
+real games are outside what it saw: the principal variations show early
+king walks that PeSTO never plays. On top of that it is slower, so it
+searches less deeply.
+
+What would fix it: train on positions from engine self-play, labelled by
+a deeper search (or game results), with far more data; then rerun this
+SPRT. Until then, the stand-in coach and analyst use PeSTO (see
+`ownStandIn()` in `src/ui/main.cpp`). The opponent uses PeSTO by default too;
+turn on **Engine > ChessCpp engine: NNUE evaluation** to play the network,
+and make it the default again once a retrained network wins this SPRT.
