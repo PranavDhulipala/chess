@@ -280,3 +280,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_subdirectory(src/daemon)
     include(cmake/packaging.cmake)
 endif()
+
+# Track 12, API design: public API checks, deprecation, plugin ABI 1.1, tools/abi_check.sh.
+add_subdirectory(tests/api)
