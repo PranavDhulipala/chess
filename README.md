@@ -1,14 +1,16 @@
 # ChessCpp
 
 A chess system in modern C++ (C++23): a Qt 6 desktop app that plays and
-coaches with the Stockfish engine, plus a networked analysis service, ROS 2
-integration, offline-first cloud telemetry and GPU evaluation. It is built as
-a hands-on lab covering memory, concurrency, Linux, architecture, networking,
-messaging, ROS 2/DDS, observability and CUDA. See [ROADMAP.md](ROADMAP.md).
+coaches with the Stockfish engine, an online-play server, an analysis service,
+a game database and its own engine with SIMD and GPU evaluation. It is a
+complete modern C++ systems-software curriculum: language and standard
+library, memory, build and binaries, testing, concurrency, coroutines, Linux,
+architecture, networking, security, persistence, production operations,
+SIMD, CUDA and Python interop. See [ROADMAP.md](ROADMAP.md).
 
 **Status:** track 0 is done: the rules core (move generation, FEN, SAN,
 draw rules), verified with perft against published reference counts. The Qt app
-is track 4.
+is track 7.
 
 ## Build
 

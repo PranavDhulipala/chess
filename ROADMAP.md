@@ -1,138 +1,271 @@
 # Roadmap
 
-ChessCpp is one complete, real system: a desktop chess app with a coach,
-an engine client, a networked analysis service, a ROS 2 integration, cloud
-telemetry and GPU evaluation. It is built as a hands-on way to master the
-skills of a senior/staff C++ systems engineer.
+ChessCpp is a complete modern C++ systems-software curriculum built around one
+real project: a desktop chess app with a coach, an engine client, an
+online-play server, an analysis service, a game database and its own engine
+with SIMD and GPU evaluation.
 
 **How it works:** for each track you get the interfaces and tests that define
 "done"; **you write the implementation**, then get it reviewed. The rules core
 (track 0) is the tested baseline everything else is built on and checked against.
 
+**Features vs labs:** most topics are real features of the chess system. Topics
+that don't fit a feature (ABA, mutation testing, ELF internals …) are
+standalone **labs** in `labs/`, inside the same repository, using the same
+build, tests and CI. Each lab ends with a write-up in `docs/labs/`.
+
+**Out of scope:** ROS 2/DDS, MQTT, robot↔cloud sync. Those belong to a
+separate robotics project, where they fit for real. Everything learned here
+carries over to it.
+
 ## System overview
 
 ```text
-                         ┌──────────────── desktop ────────────────┐
-                         │  Qt 6 app (ui)                          │
-                         │     │ signals/slots                     │
-                         │  app: GameController, Coach, Lessons    │
-                         │     │                │                  │
-                         │  core (rules)     engine: IEngine ──────┼── pipes/UCI ──► Stockfish
-                         └─────┬────────────────┬─────────────────-┘
-                               │ gRPC           │ MQTT (offline queue)
-                               ▼                ▼
-                     chess_analyzerd       broker ──► cloud stats
-                     (Linux, systemd,      (games, events, metrics)
-                      metrics, traces)
-                               ▲
-                               │ ROS 2 action / topics (DDS)
-                     ros2 chess nodes ("chess robot")
+┌──────────────────────── desktop ────────────────────────┐
+│  Qt 6 app (ui)                                          │
+│     │ signals/slots                                     │
+│  app: GameController, Coach, Lessons                    │
+│     │                │                │                 │
+│  core (rules)   engine: IEngine   storage: SQLite       │
+│                   ├── UciEngine ──────┼── pipes/UCI ──► Stockfish (sandboxed)
+│                   └── own engine / plugins (dlopen)     │
+└─────┬───────────────────┬───────────────────────────────┘
+      │ TCP+TLS / WebSocket   │ gRPC (HTTP/2)        UDP: LAN discovery
+      ▼                       ▼
+ chess_server            chess_analyzerd
+ (accounts, games,       (Linux daemon, systemd,
+  PostgreSQL, REST)       metrics, traces, health)
 ```
 
 ## Tracks
 
-Each track lists what you build, the topics it covers, and its definition of done.
-They are roughly in order, but tracks 5–9 can be done in any order once 2 is done.
+Each track lists what you build, the topics it covers, and its definition of
+done. Do them roughly in order; each one leans on the ones before it.
 
 ### 0. Rules core ✅ (baseline)
 Move generation, FEN, SAN, draw rules, perft verified against published counts,
 CI on Windows and Ubuntu.
-*Topics:* modern C++23, CMake presets, testing, CI.
+*Topics:* C++23 basics, `std::expected`, CMake presets, testing, CI.
 
-### 1. Memory and performance
+### 1. Modern C++ language and standard library
+Refactor the core using the language properly.
+- **Compile time:** `constexpr` / `consteval` attack tables built by the compiler; `static_assert` that they are right.
+- **Templates and concepts:** a `MoveGenerator` concept; `generate<Captures>` / `generate<Quiets>`; `if constexpr`; variadic templates and fold expressions.
+- **Static vs dynamic polymorphism:** CRTP vs virtual for evaluators; measure the difference.
+- **Type erasure:** a hand-written `AnyEvaluator` (what `std::function` and `std::any` do inside).
+- **Vocabulary types:** `std::optional`, `std::variant` + `std::visit` (UCI messages as a variant), `std::any`, `std::tuple` and structured bindings, `std::expected`.
+- **Views of data:** `std::string_view` and `std::span`, and their lifetime traps.
+- **Ranges and views:** move-filtering pipelines; write a custom view.
+- **Text and time:** `std::format` custom formatters (`Move`, `Position`); `std::chrono` for game clocks (durations, `steady_clock` vs `system_clock`).
+- **Files:** `std::filesystem` for PGN libraries and the lessons folder.
+- **Diagnostics:** `std::source_location` in a tiny logging/assert helper.
+- **Hash containers:** `std::unordered_map` with a custom hash for `Position`; load factor and rehashing measured.
+- **Error handling:** `std::expected` vs exceptions vs error codes, chosen per layer with reasons; exception safety guarantees; `noexcept`.
+- **Value types:** `<=>`, `[[nodiscard]]`, strong types (`Square` as a type, not an `int`).
+
+*Done:* core tests still pass; tables are compile-time; a short note per topic in `docs/notes/`.
+
+### 2. Memory and performance
 - Count allocations (replace global `operator new`); reach **zero allocations per perft node** with a fixed-capacity `MoveList`.
-- Data layout: `sizeof`/`alignof`, field ordering and padding, a 16-bit packed `Move`, `static_assert`s.
-- Make/unmake versus copy-make: measure it and explain when each wins.
-- Value semantics, RAII, rule of zero/five, move semantics in `Game`.
-- **Crash lab:** `Game::position()` returns a reference into a vector that reallocates. Reproduce the dangling reference, catch it with AddressSanitizer, fix the API.
-- **Performance lab:** `perf record` / `perf report` (Linux) or the VS profiler: find the hot spot and show before/after.
-- Stretch: bitboards with magic numbers, perft-verified against the mailbox generator.
+- Data layout: `sizeof`/`alignof`, padding, a 16-bit packed `Move`, cache lines, AoS vs SoA.
+- Make/unmake versus copy-make: measure and explain.
+- RAII, rule of zero/five, move semantics, ownership with `unique_ptr` / `shared_ptr` / `weak_ptr`.
+- Allocators: `std::pmr` monotonic arena per search; placement `new`; small-buffer optimization in your own type.
+- **Bitboards:** `<bit>` (`popcount`, `countr_zero`), magic bitboards, perft-verified against the mailbox generator.
+- **Crash lab:** `Game::position()` returns a reference into a vector that reallocates. Reproduce, catch with AddressSanitizer, fix the API.
+- **Leak lab:** a `shared_ptr` cycle found with LeakSanitizer / Valgrind, fixed with `weak_ptr`.
+- **Profiling lab:** `perf` (Linux) or the VS profiler; find the hot spot, show before/after.
 
-*Done:* perft tests pass, zero allocations, measured speedup, lab write-ups in `docs/labs/`.
+*Done:* zero allocations, measured speedups, lab write-ups.
 
-### 2. Concurrency: the engine client
-- `IEngine` interface plus `FakeEngine` (design for testability first).
-- `UciEngine`: a reader thread, a thread-safe queue (mutex + condition variable), `std::future` / `std::promise` results.
-- Cancellation with `std::jthread` / `std::stop_token`; request ids so stale results are dropped.
-- Safe shutdown: `quit`, then a timed wait, then kill. No leaked threads, no hangs.
-- Engine-crash recovery (restart and resubmit).
-- Parallel perft with a task-based thread pool; measure scaling across cores.
-- **Race lab:** an unsynchronized field, caught by ThreadSanitizer.
-- **Hang lab:** a lock-order inversion, diagnosed with GDB `thread apply all bt`.
+### 3. Build, binaries, testing and robustness
+Set this up early so every later track uses it.
 
-*Done:* `chess_play` plays Stockfish in the terminal; the tests pass with `FakeEngine`; TSan is clean.
+**Build and binaries**
+- Compiler vs linker errors: produce and read each kind (missing definition, ODR violation, duplicate symbol, template instantiation errors).
+- Static vs shared libraries: build `chess_core` both ways; symbol visibility (`__declspec(dllexport)`, `-fvisibility=hidden`); export headers.
+- ABI: what breaks it (layout, inline functions, `std::` types across a DLL boundary); a lab that breaks it on purpose.
+- Build types: Debug, Release, RelWithDebInfo, plus sanitizer builds as presets.
+- CMake properly: targets and usage requirements, `install` / `export` / `find_package` config files, toolchain files, precompiled headers.
+- Dependencies: vcpkg (manifest mode) as the main path; a short comparison with Conan.
+- Cross-compilation: build for Linux ARM64 with a toolchain file (run it under QEMU).
 
-### 3. Linux systems
-- A POSIX process layer: `pipe`, `fork`/`exec` (or `posix_spawn`), `waitpid`, `SIGCHLD`, `SIGPIPE`; watch it with `strace`.
-- Signals: graceful shutdown on `SIGINT`/`SIGTERM`.
-- **`chess_analyzerd`:** an analysis daemon run as a systemd service with logs in `journalctl`, resource limits, restart policies and file permissions.
-- Debugging with GDB: core dumps, backtraces, thread inspection.
-- Packaging: CPack `.deb` for Ubuntu, a zip/installer for Windows; a Docker image for the daemon.
+**Testing**
+- Unit, integration and end-to-end tests, and what each level is for.
+- GoogleTest: fixtures, parameterized tests (the perft table), gMock; dependency injection so code is testable.
+- Property-based tests: make/unmake, FEN, SAN and PGN round-trips on random games.
+- Golden / snapshot tests: perft-divide output, PGN export.
+- Mutation testing (Mull): prove the tests catch real bugs; interpret coverage, not just collect it.
+- Benchmarks with Google Benchmark; avoid measuring the optimizer away.
+- Fuzzing: FEN, SAN, PGN and UCI parsers with libFuzzer; fix what it finds.
 
-*Done:* `sudo apt install ./chesscpp.deb` works; the daemon survives `kill -9` of its engine.
+**Static analysis and CI**
+- `clang-tidy`, warnings as errors, ASan + UBSan and TSan jobs, coverage report, a fuzz smoke test.
 
-### 4. Software architecture: the Qt 6 app
-- Layers: `ui → app → core/engine`; dependencies only point inward (ports and adapters).
+*Done:* CI builds static and shared, runs every test level, sanitizers, fuzzing and benchmarks on every push.
+
+### 4. Concurrency: threads and lock-free
+- `IEngine` interface plus `FakeEngine` (design for testability).
+- `UciEngine`: child process, a reader thread, a **bounded** thread-safe queue with backpressure, `std::future` / `std::promise`.
+- Cancellation with `std::jthread` / `std::stop_token`; request ids so stale results are dropped; timeouts.
+- Safe shutdown: `quit`, timed wait, then kill. Crash recovery (restart and resubmit).
+- A thread pool; parallel perft; measure scaling across cores.
+- Condition-variable pitfalls: spurious and lost wakeups, predicate loops, notify under lock or not.
+- Lock ordering, `std::scoped_lock`, starvation, priority inversion (with a written explanation).
+- Atomics and the memory model: relaxed / acquire / release / seq_cst, with litmus tests; `std::latch`, `std::barrier`, `std::counting_semaphore`.
+- **Lock-free lab:** an SPSC ring buffer, then an MPMC queue; lock-free vs wait-free; the **ABA problem** reproduced; safe memory reclamation with hazard pointers or epoch-based reclamation.
+- **Deterministic concurrency tests:** an injectable clock and scheduler so tests replay the same interleaving; stress tests under TSan.
+- **Labs:** false sharing, a data race caught by TSan, a deadlock diagnosed with GDB `thread apply all bt`.
+
+*Done:* `chess_play` plays Stockfish in the terminal; tests pass with `FakeEngine`; TSan clean; lock-free queue passes stress tests.
+
+### 5. Async and coroutines
+- C++20 coroutines from scratch: your own `generator<T>` (yield legal moves) and `task<T>`; promise types, awaiters, symmetric transfer, frame lifetime.
+- Event loops with Asio (standalone): timers, `async_read_until`, strands.
+- Rewrite the engine client on Asio with `co_await`; compare with track 4.
+- **Structured concurrency:** no fire-and-forget tasks; cancellation propagates parent→child (Asio cancellation slots); `when_all` / `when_any`.
+- Backpressure in async pipelines: bounded channels, slow consumers.
+- **Lab:** a dangling reference captured in a coroutine, caught with ASan.
+
+*Done:* engine client v2 passes the same tests as v1; a write-up comparing threads vs async.
+
+### 6. Linux internals
+- Processes: `pipe`, `fork`/`exec` (or `posix_spawn`), `waitpid`, `SIGCHLD`, `SIGPIPE`; watch it with `strace`.
+- `epoll` directly once (what Asio does underneath).
+- Signals: graceful shutdown on `SIGINT`/`SIGTERM`; async-signal safety.
+- **Binaries:** ELF layout with `readelf`, `objdump`, `nm`; symbol resolution; `ldd`, RPATH / RUNPATH and `$ORIGIN`; why "works on my machine" fails.
+- **Dynamic loading:** evaluators as plugins loaded with `dlopen` / `dlsym` (and `LoadLibrary` on Windows) behind a stable C ABI.
+- **`chess_analyzerd`:** a systemd service: `journalctl`, resource limits, restart policies, file permissions.
+- Debugging: GDB on core dumps, backtraces, thread inspection, `rr` record/replay.
+- Packaging: CPack `.deb`, a Windows zip/installer, a Docker image for the daemon.
+
+*Done:* `sudo apt install ./chesscpp.deb` works; plugins load at runtime; the daemon survives `kill -9` of its engine.
+
+### 7. Architecture: the Qt 6 app
+- Layers: `ui → app → core/engine/storage`; dependency inversion, ports and adapters.
 - An explicit state machine in `GameController` (Playing, Reviewing, Editing, Lesson).
-- Signals/slots as the event boundary; no engine or rules logic in widgets.
-- Features: play, coach grades, ranking all moves (MultiPV), position editor, lessons from `lessons.json`, PGN save/load, clocks.
-- `docs/adr/`: Architecture Decision Records. `docs/architecture.md`: C4 context, container and component diagrams.
+- Event-driven design: signals/slots as the event boundary; engine work off the UI thread.
+- Plugin architecture: engines and evaluators discovered at runtime (from track 6).
+- Features: play, coach grades, ranking all moves (MultiPV), position editor, lessons, PGN save/load, clocks.
+- Design patterns where they earn their place: command (undo/redo), observer, strategy, factory.
+- `docs/adr/`: Architecture Decision Records. `docs/architecture.md`: C4 diagrams.
 
-*Done:* the app runs on Windows and Ubuntu; `GameController` is unit-tested without Qt widgets.
+*Done:* the app runs on Windows and Ubuntu; `GameController` is unit-tested without widgets.
 
-### 5. Networking and APIs
-- A gRPC API on `chess_analyzerd`: unary (`BestMove`) plus server streaming (`Analyze` streams depth, score and principal variation).
-- Deadlines, cancellation, retries with backoff, idempotency keys.
-- **Network lab:** the daemon bound to `127.0.0.1` is unreachable from another machine. Diagnose it with `ss`, `ip`, `ping`, `traceroute` and firewall rules (the same diagnosis as "a ROS 2 node is alive but receives nothing").
-- TCP versus UDP, ports and sockets, DNS: a written explanation using your own service.
+### 8. Networking
+- **TCP:** connection lifecycle (handshake, `TIME_WAIT`, half-close), Nagle and `TCP_NODELAY`, keepalives.
+- **`chess_server`** on Asio coroutines: framing and partial reads, a versioned binary protocol, many clients, timeouts, backpressure.
+- **Serialization:** Protobuf schemas; compare with JSON and a hand-rolled binary format.
+- **UDP:** LAN game discovery with broadcast/multicast; loss and reordering handled.
+- **DNS:** resolution with Asio's resolver; what fails and how it looks.
+- **TLS:** Asio + OpenSSL; certificates, certificate validation, what a man-in-the-middle looks like.
+- **HTTP:** a small REST API (HTTP/1.1) for game history; HTTP/2 understood through gRPC.
+- **WebSockets:** live spectating of games.
+- **gRPC on `chess_analyzerd`:** unary `BestMove` plus server-streaming `Analyze`; deadlines and cancellation.
+- **Resilience:** retries with backoff and jitter, timeouts everywhere, idempotency keys, reconnect with session recovery (resume a game after a dropped connection), rate limiting.
+- **Accounts:** authentication (password hashing, tokens) and authorization (who may move in which game).
+- **Network lab:** a service unreachable from another machine; diagnose with `ss`, `ip`, `tcpdump`/Wireshark and firewall rules.
 
-*Done:* the Qt app can analyze on a remote machine through gRPC, with streaming results.
+*Done:* two Qt apps play each other through `chess_server` over TLS, survive a dropped connection, and a browser can spectate.
 
-### 6. Messaging and offline-first sync (robot ↔ cloud pattern)
-- Publish game events and telemetry over MQTT (QoS 0/1/2, retained messages, last will).
-- **Offline-first:** a local durable queue (SQLite), retries, idempotent event ids, ordering per game, duplicate-tolerant consumer, backpressure when the queue is full.
-- A comparison note: DDS vs MQTT vs gRPC vs Zenoh (delivery guarantees, ordering, persistence, recovery).
-- **Design doc:** client↔cloud sync that survives a network outage, with a diagram, interfaces, failure modes and trade-offs.
+### 9. Your own engine (algorithms and high-performance design)
+- Alpha-beta, iterative deepening, move ordering (MVV-LVA, killers, history), quiescence search, pruning.
+- Zobrist hashing plus a transposition table (collisions, replacement policy).
+- **Lazy SMP:** multithreaded search sharing a lock-free transposition table.
+- Engine architecture: time management, UCI protocol, clean separation of search, evaluation and move generation.
+- Measure strength with SPRT matches against earlier versions.
 
-*Done:* pull the network mid-game; every event arrives exactly once (effectively) after reconnecting.
+*Done:* the engine plays in the Qt app; each improvement is backed by a match result.
 
-### 7. ROS 2 and DDS ("chess robot")
-- ROS 2 Jazzy packages: a `board_state` publisher, an `engine` **lifecycle node**, a `find_best_move` **action** (feedback = live analysis), parameters, launch files, callback groups and executors.
-- QoS experiments: reliable vs best-effort, `transient_local` durability for the latest board, deadlines, liveliness.
-- **Labs:** reproduce and explain one discovery failure (domain IDs, network interfaces) and one QoS mismatch.
-- Integration tests with `launch_testing`.
+### 10. SIMD, GPU and Python
+**10A. SIMD and CPU performance**
+- An NNUE-style evaluator: scalar C++ first, then AVX2 intrinsics; auto-vectorization reports; LTO and PGO.
 
-*Done:* a launch file brings up the nodes; the Qt app or the command line drives a game over ROS 2.
+**10B. CUDA and GPU programming** (needs an NVIDIA GPU)
+- A batched evaluation kernel versus the CPU: memory hierarchy, coalescing, host↔device transfer, streams; profile with Nsight Systems and Nsight Compute.
 
-### 8. Observability
-- Structured logs (JSON), metrics (Prometheus: requests, latency histograms, errors, saturation, engine restarts), traces (OpenTelemetry) through gRPC → daemon → engine.
-- A dashboard covering latency, error rate and recovery time.
-- **Design doc:** fleet-style observability for many daemons.
+**10C. Python/C++ interoperability**
+- pybind11 bindings for the core: ownership and lifetimes across the boundary, exception translation, releasing the GIL for long searches, the buffer protocol and NumPy arrays (positions as tensors).
+- Train the evaluation network in Python; load the weights back in C++.
+- Package wheels (scikit-build-core) for Windows and Linux.
+- **Lab:** a lifetime bug where Python keeps a pointer into a dead C++ object.
 
-*Done:* one slow request can be traced end to end and explained from the dashboard.
+*Done:* the engine uses the trained network; CPU vs SIMD vs GPU curves; `pip install` works.
 
-### 9. GPU and inference latency (NVIDIA GPU + CUDA toolkit)
-- A position evaluator: material and piece-square tables first, then a small neural network.
-- A batched CUDA kernel versus the CPU; host↔device transfer, kernel time, synchronization.
-- Profile with Nsight Systems; find the batch size where the GPU wins.
-- **Write-up:** where latency comes from in a GPU inference pipeline, and how to investigate it.
+### 11. Security and release engineering
+**Security**
+- Threat model the system (STRIDE): server, daemon, plugins, engine process, file formats.
+- Input validation at every boundary; serialization vulnerabilities (oversized lengths, deep nesting) found by fuzzing the protocol.
+- Secure memory handling: bounds, integer overflow, wiping secrets; hardening flags (stack protector, `_FORTIFY_SOURCE`, PIE, Control Flow Guard).
+- TLS configuration and certificate validation done right; secrets management (no secrets in the repo; environment / secret files).
+- Sandboxing: run the engine with dropped Linux capabilities, seccomp and namespaces.
+- Supply chain: pinned dependencies, vulnerability scanning, Dependabot.
 
-*Done:* measured CPU vs GPU curves and the latency breakdown in `docs/labs/`.
+**Release engineering**
+- Semantic versioning, a changelog, reproducible builds (verify two builds are byte-identical).
+- A CI release pipeline: Windows and Linux artifacts, Docker images, an apt repository.
+- SBOM generation (CycloneDX); signed releases (Sigstore / cosign).
+- Crash reporting (minidumps with crashpad) and opt-in telemetry.
 
-### 10. Robustness and quality
-- Fuzz the FEN, SAN and UCI parsers (libFuzzer) and fix what it finds.
-- Sanitizer builds in CI (ASan + UBSan, TSan); `clang-tidy`; warnings as errors.
-- Code coverage reports.
+*Done:* a tagged commit produces signed, reproducible artifacts with an SBOM; the threat model is written down.
 
-*Done:* CI runs sanitizers and fuzzing smoke tests on every push.
+### 12. Persistence, API design and production operations
+**Persistence**
+- SQLite game database in the app: schema, transactions, indexes (measured with `EXPLAIN QUERY PLAN`), migrations.
+- PostgreSQL for `chess_server`: connection pooling, transaction isolation levels.
+- Schema evolution in the database *and* the protocol (adding fields without breaking old clients).
+- Caching: an LRU analysis cache; invalidation.
+- A durable queue (outbox pattern) so finished games are never lost.
 
-### 11. Your own engine (DSA)
-- Alpha-beta search, iterative deepening, move ordering, quiescence search.
-- Zobrist hashing plus a transposition table (hash maps, collisions, replacement policy).
-- Speak UCI so the Qt app (and Stockfish matches) can use it; measure its strength.
+**API design**
+- Designing the public C++ API of `chess_core`: interface stability, versioning, deprecation, backward compatibility.
+- Pimpl and stable ABIs for the plugin interface.
 
-## Interview material this produces
+**Production operations**
+- Structured logs, metrics and traces (OpenTelemetry) across the services.
+- Health and readiness checks; graceful shutdown and draining.
+- Configuration management and feature flags.
+- SLOs and error budgets for `chess_server`; load and capacity testing (how many games per core).
+- Deployment and rollback with Docker Compose.
+- **Incident drills:** inject a failure (slow DB, engine crash loop), debug it from dashboards and logs, write a postmortem.
 
-Write-ups for each track give you ready answers for "explain a system you built":
-the problem, the architecture, your ownership, the hardest trade-off, failure
-modes, debugging approach, measurable results, and what you'd change.
+*Done:* the server meets its SLO under load; a rollback works; one postmortem is written.
+
+## Practices throughout
+
+- **Code review:** every track lands as a pull request with a self-review checklist, then a review.
+- **Refactoring legacy code:** a deliberately messy `labs/legacy` module, put under characterization tests, then refactored safely.
+- **Documentation:** README, ADRs, architecture docs and API docs kept current.
+- **Open source:** contribute at least one fix upstream to a dependency used here.
+- **Interview write-ups:** for each track: the problem, the architecture, the hardest trade-off, failure modes, debugging approach, measured results, what you'd change.
+
+## Coverage map
+
+| Area | Track |
+|---|---|
+| Language: templates, concepts, `constexpr`, CRTP, type erasure | 1 |
+| Standard library: vocabulary types, ranges, `format`, `chrono`, `filesystem`, hashing | 1 |
+| RAII, ownership, allocators, `pmr`, cache behavior | 2 |
+| Data structures and algorithms | 2, 9 |
+| Compilers, linkers, ABI, static/shared libs, CMake, cross-compilation | 3, 6 |
+| Testing: unit to end-to-end, property, golden, mutation, fuzzing | 3 |
+| Threads, atomics, memory model, lock-free, ABA, reclamation | 4, 9 |
+| Coroutines, Asio, structured concurrency, backpressure | 5, 8 |
+| Linux processes, signals, `epoll`, ELF, `dlopen`, systemd, GDB, `rr` | 6 |
+| Architecture, state machines, plugins, design patterns, Qt | 7 |
+| TCP, UDP, DNS, TLS, HTTP, WebSockets, gRPC, serialization | 8 |
+| Retries, idempotency, session recovery, rate limiting, auth | 8 |
+| SIMD, CUDA, GPU profiling | 10 |
+| Python/C++ interop, NumPy, wheels | 10 |
+| Security, supply chain, sandboxing | 11 |
+| CI/CD, reproducible builds, SBOM, signing, releases | 11 |
+| Databases, migrations, caching, durable queues, schema evolution | 12 |
+| API design and versioning | 12 |
+| Logging, metrics, tracing, health checks, SLOs, incidents | 12 |
+| Code review, refactoring, docs, open source | Throughout |
+
+## Toolchain notes
+
+- MSVC 19.34 (VS 2022 17.4) lacks `std::print`, `std::generator` and `views::enumerate`. Writing your own `generator<T>` in track 5 is part of the learning; updating Visual Studio adds the rest.
+- Linux-only parts (`perf`, Valgrind, `rr`, ELF, seccomp, systemd) need Ubuntu: WSL (`wsl --install -d Ubuntu-24.04`) or a Linux machine.
+- Track 10B needs an NVIDIA GPU (local or cloud).
