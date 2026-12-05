@@ -192,7 +192,8 @@ int main(int argc, char* argv[]) {
                                  result.wdl.wins, result.wdl.draws, result.wdl.losses, result.wdl.games(),
                                  100 * result.wdl.score());
         std::cout << std::format("Elo difference: {:+.1f} +/- {:.1f} (95%)\n", elo.elo, elo.error95);
-        std::cout << std::format("SPRT [{}, {}]: LLR {:.2f} [{:.2f}, {:.2f}] -> {}\n", settings.elo0, settings.elo1,
+        if (settings.sprt)
+            std::cout << std::format("SPRT [{}, {}]: LLR {:.2f} [{:.2f}, {:.2f}] -> {}\n", settings.elo0, settings.elo1,
                                  result.llr, bounds.lower, bounds.upper,
                                  result.decision == match::SprtDecision::AcceptH1   ? "H1 accepted (A is stronger)"
                                  : result.decision == match::SprtDecision::AcceptH0 ? "H0 accepted (no gain)"
