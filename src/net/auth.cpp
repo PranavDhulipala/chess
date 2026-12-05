@@ -25,7 +25,8 @@ std::string random_bytes(std::size_t n) {
     return out;
 }
 
-std::string pbkdf2(std::string_view password, std::string_view salt, int iterations) {
+// [[maybe_unused]]: in the starter nothing calls it until you write the TODOs.
+[[maybe_unused]] std::string pbkdf2(std::string_view password, std::string_view salt, int iterations) {
     std::string out(HashBytes, '\0');
     if (PKCS5_PBKDF2_HMAC(password.data(), static_cast<int>(password.size()),
                           reinterpret_cast<const unsigned char*>(salt.data()), static_cast<int>(salt.size()), iterations,
