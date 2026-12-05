@@ -106,6 +106,9 @@ if(CHESSCPP_HAS_ASIO)
 endif()
 chess_test(app_tests track7 tests/app_tests.cpp)
 
+# Track 12: persistence (chess_storage, chess_db, storage_tests); needs SQLite.
+add_subdirectory(src/storage)
+
 # ---------------------------------------------------------------------------
 # The Qt 6 desktop app
 # ---------------------------------------------------------------------------
