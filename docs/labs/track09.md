@@ -184,6 +184,6 @@ searches less deeply.
 What would fix it: train on positions from engine self-play, labelled by
 a deeper search (or game results), with far more data; then rerun this
 SPRT. Until then, the stand-in coach and analyst use PeSTO (see
-`ownStandIn()` in `src/ui/main.cpp`). The opponent uses NNUE by default
-(it is what the integration showcases); for a stronger opponent, turn
-**Engine > ChessCpp engine: NNUE evaluation** off.
+`ownStandIn()` in `src/ui/main.cpp`). The opponent uses PeSTO by default too;
+turn on **Engine > ChessCpp engine: NNUE evaluation** to play the network,
+and make it the default again once a retrained network wins this SPRT.

@@ -65,7 +65,7 @@ Qt-free logic in `src/app`):
 - **Choose the opponent** (track 7 + 9 + 10): under *Play against*, play
   Stockfish or our own engine. The *Engine* menu sets our engine's threads
   (Lazy SMP) and switches its evaluation between PeSTO and the NNUE
-  network. NNUE is the default, but in our matches it loses badly to PeSTO;
+  network. PeSTO is the default, because in our matches NNUE loses badly;
   [docs/labs/track09.md](../docs/labs/track09.md), section 6, has the
   numbers and the reason.
 - **Play online** (track 8): *Play online…* connects to a `chess_server`

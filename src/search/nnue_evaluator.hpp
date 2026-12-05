@@ -70,7 +70,8 @@ std::optional<std::filesystem::path> find_network(std::string_view name = Defaul
 
 // What an engine is asked to evaluate with (UCI: UseNNUE, EvalFile).
 struct EvalChoice {
-    bool use_nnue = true;
+    // Off by default: the bundled network loses to PeSTO (docs/labs/track09.md, section 6).
+    bool use_nnue = false;
     std::string eval_file;  // a path, or a bare name looked up as above; empty: the bundled network
 };
 

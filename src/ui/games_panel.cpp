@@ -1,5 +1,6 @@
 #include "ui/games_panel.hpp"
 
+#include <QDateTime>
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -7,6 +8,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QTimeZone>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -71,7 +73,14 @@ void GamesPanel::refresh() {
         return;
     }
     for (const auto& g : *games) {
-        auto* item = new QTreeWidgetItem({qs(g.date), qs(g.white), qs(g.black), qs(g.result),
+        // The database stores UTC ("YYYY-MM-DD HH:MM"); show local time.
+        QString date = qs(g.date);
+        QDateTime when = QDateTime::fromString(date, QStringLiteral("yyyy-MM-dd HH:mm"));
+        if (when.isValid()) {
+            when.setTimeZone(QTimeZone::utc());
+            date = when.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+        }
+        auto* item = new QTreeWidgetItem({date, qs(g.white), qs(g.black), qs(g.result),
                                           QString::number((g.plies + 1) / 2), qs(g.event)});
         item->setData(0, Qt::UserRole, static_cast<qint64>(g.id));
         list_->addTopLevelItem(item);

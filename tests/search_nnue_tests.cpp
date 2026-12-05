@@ -84,7 +84,7 @@ TEST(NnueSearch, BundledNetworkIsFoundFromTheBuildTree) {
     const auto path = find_network();
     ASSERT_TRUE(path.has_value()) << "data/nnue/chesscpp-768.nnue not found";
     EXPECT_EQ(path->filename().string(), DefaultNetworkName);
-    const EvalSetup setup = make_evaluator({});
+    const EvalSetup setup = make_evaluator({.use_nnue = true});
     EXPECT_TRUE(setup.nnue) << setup.description;
     EXPECT_EQ(setup.evaluator->name(), "NNUE");
 }
@@ -94,6 +94,8 @@ TEST(NnueSearch, FallsBackToPestoWhenTheNetworkIsMissing) {
     EXPECT_FALSE(missing.nnue);
     EXPECT_EQ(missing.evaluator->name(), "PeSTO");
     EXPECT_NE(missing.description.find("not found"), std::string::npos) << missing.description;
+
+    EXPECT_FALSE(make_evaluator({}).nnue) << "PeSTO is the default until a network beats it";
 
     const EvalSetup off = make_evaluator({.use_nnue = false, .eval_file = {}});
     EXPECT_FALSE(off.nnue);
@@ -130,7 +132,7 @@ TEST(NnueSearch, LazySmpThreadsEachKeepTheirOwnAccumulators) {
 }
 
 TEST(NnueSearch, FindsMatesAndTactics) {
-    Search search({}, make_evaluator({}).evaluator);
+    Search search({}, make_evaluator({.use_nnue = true}).evaluator);
     ASSERT_EQ(search.evaluator().name(), "NNUE");
     Limits limits;
     limits.depth = 6;
@@ -144,7 +146,7 @@ TEST(NnueSearch, FindsMatesAndTactics) {
 }
 
 TEST(NnueSearch, EvaluationIsNeverAMateScore) {
-    const EvalSetup setup = make_evaluator({});
+    const EvalSetup setup = make_evaluator({.use_nnue = true});
     for (const auto f : Positions) {
         const int cp = setup.evaluator->evaluate(fen(f));
         EXPECT_FALSE(is_mate(cp)) << f;
@@ -152,7 +154,7 @@ TEST(NnueSearch, EvaluationIsNeverAMateScore) {
 }
 
 TEST(NnueSearch, OwnEngineWithNnuePlaysThroughIEngine) {
-    OwnEngine engine({}, make_evaluator({}).evaluator);
+    OwnEngine engine({}, make_evaluator({.use_nnue = true}).evaluator);
     EXPECT_EQ(engine.evaluation(), "NNUE");
     const SearchResult r = engine.search({.fen = "kbK5/pp6/1P6/8/8/8/8/R7 w - - 0 1", .movetime = 300ms}).get();
     EXPECT_EQ(r.bestmove, "a1a6");

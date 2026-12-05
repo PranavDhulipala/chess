@@ -37,7 +37,7 @@ struct AppSettings {
     // The opponent (tracks 8 and 9). Online play is chosen per session, not stored.
     std::string opponent = "stockfish";  // "stockfish" or "own"
     int own_threads = 1;                 // our engine: 1..64 search threads (Lazy SMP)
-    bool own_nnue = true;                // our engine: NNUE evaluation (else PeSTO)
+    bool own_nnue = false;               // our engine: NNUE evaluation (else PeSTO; NNUE is weaker for now)
     // The last online server and user (never the password).
     std::string online_host = "127.0.0.1";
     std::string online_port = "7878";
