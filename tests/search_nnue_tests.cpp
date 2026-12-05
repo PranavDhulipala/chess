@@ -84,7 +84,7 @@ TEST(NnueSearch, BundledNetworkIsFoundFromTheBuildTree) {
     const auto path = find_network();
     ASSERT_TRUE(path.has_value()) << "data/nnue/chesscpp-768.nnue not found";
     EXPECT_EQ(path->filename().string(), DefaultNetworkName);
-    const EvalSetup setup = make_evaluator({.use_nnue = true});
+    const EvalSetup setup = make_evaluator({.use_nnue = true, .eval_file = {}});
     EXPECT_TRUE(setup.nnue) << setup.description;
     EXPECT_EQ(setup.evaluator->name(), "NNUE");
 }
@@ -132,7 +132,7 @@ TEST(NnueSearch, LazySmpThreadsEachKeepTheirOwnAccumulators) {
 }
 
 TEST(NnueSearch, FindsMatesAndTactics) {
-    Search search({}, make_evaluator({.use_nnue = true}).evaluator);
+    Search search({}, make_evaluator({.use_nnue = true, .eval_file = {}}).evaluator);
     ASSERT_EQ(search.evaluator().name(), "NNUE");
     Limits limits;
     limits.depth = 6;
@@ -146,7 +146,7 @@ TEST(NnueSearch, FindsMatesAndTactics) {
 }
 
 TEST(NnueSearch, EvaluationIsNeverAMateScore) {
-    const EvalSetup setup = make_evaluator({.use_nnue = true});
+    const EvalSetup setup = make_evaluator({.use_nnue = true, .eval_file = {}});
     for (const auto f : Positions) {
         const int cp = setup.evaluator->evaluate(fen(f));
         EXPECT_FALSE(is_mate(cp)) << f;
@@ -154,7 +154,7 @@ TEST(NnueSearch, EvaluationIsNeverAMateScore) {
 }
 
 TEST(NnueSearch, OwnEngineWithNnuePlaysThroughIEngine) {
-    OwnEngine engine({}, make_evaluator({.use_nnue = true}).evaluator);
+    OwnEngine engine({}, make_evaluator({.use_nnue = true, .eval_file = {}}).evaluator);
     EXPECT_EQ(engine.evaluation(), "NNUE");
     const SearchResult r = engine.search({.fen = "kbK5/pp6/1P6/8/8/8/8/R7 w - - 0 1", .movetime = 300ms}).get();
     EXPECT_EQ(r.bestmove, "a1a6");
@@ -163,17 +163,19 @@ TEST(NnueSearch, OwnEngineWithNnuePlaysThroughIEngine) {
 TEST(NnueSearch, UciOptionsSwitchTheEvaluation) {
     std::vector<std::string> lines;
     UciServer server([&](std::string_view line) { lines.emplace_back(line); });
-    EXPECT_EQ(server.evaluation().rfind("NNUE", 0), 0u) << server.evaluation();
+    EXPECT_EQ(server.evaluation(), "PeSTO") << "PeSTO is the default until a network beats it";
     server.handle("uci");
     const auto has = [&](std::string_view text) {
         for (const auto& l : lines)
             if (l.find(text) != std::string::npos) return true;
         return false;
     };
-    EXPECT_TRUE(has("option name UseNNUE type check default true"));
+    EXPECT_TRUE(has("option name UseNNUE type check default false"));
     EXPECT_TRUE(has("option name EvalFile type string default chesscpp-768.nnue"));
-    EXPECT_TRUE(has("info string evaluation NNUE"));
+    EXPECT_TRUE(has("info string evaluation PeSTO"));
 
+    server.handle("setoption name UseNNUE value true");
+    EXPECT_EQ(server.evaluation().rfind("NNUE", 0), 0u) << server.evaluation();
     server.handle("setoption name UseNNUE value false");
     EXPECT_EQ(server.evaluation(), "PeSTO");
     server.handle("setoption name UseNNUE value true");
