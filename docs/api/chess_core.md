@@ -27,6 +27,7 @@ Include these as `#include "core/<name>.hpp"` (build tree) or
 | `core/movelist.hpp` | `MoveList` (the fixed-capacity list `Position::generate` fills), `PackedMove` |
 | `core/game.hpp` | `Game`, `GameResult`, `Outcome`, `EndReason`, `to_string(GameResult)` |
 | `core/notation.hpp` | `to_uci`, `parse_uci`, `to_san`, `parse_san`, `ascii_board` |
+| `core/variant.hpp` | `Variant`, `AllVariants`, `variant_id`, `variant_name`, `parse_variant`, `VariantEnd`, `to_string(VariantEnd)`, `HillSquares` (track 13: the variant API of `Position` is `variant()`, `from_fen(fen, variant)`, `start(variant)`, `chess960_start(n)`, `pocket`, `checks_given`, `variant_end`) |
 | `core/pgn.hpp` | `PgnTag`, `PgnMove`, `PgnGame`, `PgnError`, `read_pgn`, `read_pgn_games`, `write_pgn`, `to_pgn`, `game_from_pgn`; **deprecated:** `to_game` (use `game_from_pgn`; removed in 1.0) |
 | `core/perft.hpp` | `perft`, `perft_divide` |
 | `core/validate.hpp` | `Validation`, `check_fen_text`, `check_position`, the limits `MaxFenLength`, `MaxCounterDigits`, `MaxPiecesPerSide`, `MaxPawnsPerSide` |

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <cstdlib>
 #include <thread>
 #include <utility>
@@ -157,6 +158,14 @@ private:
         pv_len_[static_cast<std::size_t>(ply)] = std::max(child_len, ply + 1);
     }
     const Features& features() const { return owner_.options_.features; }
+    // Track 13: a variant rule ended the game here (king on the hill, third
+    // check, king exploded): a mate score for the winner, so the search
+    // prefers the fastest win and the slowest loss, like checkmate.
+    std::optional<int> variant_terminal(int ply) const {
+        Color winner = Color::White;
+        if (pos_.variant_end(&winner) == VariantEnd::None) return std::nullopt;
+        return winner == pos_.side_to_move() ? mate_in(ply) : mated_in(ply);
+    }
 
     Search& owner_;
     int id_;
@@ -256,6 +265,8 @@ int Worker::qsearch(int alpha, int beta, int ply) {
     pv_len_[static_cast<std::size_t>(ply)] = ply;
     count_node(ply);
     if (stopped()) return 0;
+    if (pos_.variant() != Variant::Standard) [[unlikely]]
+        if (const auto score = variant_terminal(ply)) return *score;  // track 13
     const bool in_check = pos_.in_check();
     if (ply >= MaxPly - 1) return in_check ? 0 : eval_->evaluate(pos_);
 
@@ -307,6 +318,8 @@ int Worker::negamax(int alpha, int beta, int depth, int ply, bool null_allowed) 
 
     count_node(ply);
     if (stopped()) return 0;
+    if (pos_.variant() != Variant::Standard) [[unlikely]]
+        if (const auto score = variant_terminal(ply)) return *score;  // track 13
     if (!root) {
         // Draws: 50-move rule, repetition (any repeat within the search counts), bare kings.
         if (pos_.halfmove_clock() >= 100 || is_repetition() || pos_.insufficient_material()) return 0;

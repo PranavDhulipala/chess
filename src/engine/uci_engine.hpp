@@ -53,6 +53,9 @@ public:
     void search_async(SearchRequest request, SearchCallback done) override;
     void stop() override;
     void cancel_pending() override;
+    // Standard chess and Chess960 (sent as UCI_Chess960, the option every
+    // major UCI engine has). Other variants need a variant engine.
+    bool supports(Variant v) const override { return v == Variant::Standard || v == Variant::Chess960; }
 
     std::string name() const;   // from "id name ..."
     int restarts() const;       // how many times the engine had to be restarted

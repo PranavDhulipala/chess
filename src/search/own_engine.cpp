@@ -50,7 +50,7 @@ void OwnEngine::worker_loop() {
 }
 
 SearchOutcome OwnEngine::run(const SearchRequest& request, std::stop_token cancel) {
-    auto pos = Position::from_fen(request.fen);
+    auto pos = Position::from_fen(request.fen, request.variant);
     if (!pos) return std::unexpected("invalid position: " + pos.error());
 
     search::Limits limits;

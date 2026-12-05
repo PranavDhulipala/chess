@@ -34,6 +34,9 @@ public:
     void search_async(SearchRequest request, SearchCallback done) override;
     void stop() override;
     void cancel_pending() override;
+    // Track 13: every Variant (the rules come from Position; the search scores
+    // variant wins as mates and the evaluation adds variant terms).
+    bool supports(Variant) const override { return true; }
 
     // Starts a fresh game: clears the transposition table and history (call
     // only between searches, as UCI's "ucinewgame").

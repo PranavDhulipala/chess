@@ -151,6 +151,11 @@ void UciServer::uci() {
     send("option name UCI_LimitStrength type check default false");
     send("option name UCI_Elo type spin default 1500 min 800 max 2800");
     send("option name MultiPV type spin default 1 min 1 max 1");
+    // Track 13: the variants (the option names variant GUIs use).
+    send("option name UCI_Chess960 type check default false");
+    std::string variants = "option name UCI_Variant type combo default chess";
+    for (const Variant v : AllVariants) variants += std::format(" var {}", variant_id(v));
+    send(variants);
     for (const Switch& s : Switches) send(std::format("option name {} type check default true", s.name));
     send(std::format("option name UseNNUE type check default {}", eval_.use_nnue ? "true" : "false"));
     send(std::format("option name EvalFile type string default {}",
@@ -181,6 +186,11 @@ void UciServer::set_option(std::span<const std::string_view> words) {
     else if (name == "uci_limitstrength") limit_strength_ = value == "true";
     else if (name == "uci_elo") elo_ = number<int>(value, 0);
     else if (name == "multipv") return;  // accepted, but only one line is ever reported
+    else if (name == "uci_chess960") variant_ = value == "true" ? Variant::Chess960 : Variant::Standard;
+    else if (name == "uci_variant") {
+        if (const auto v = parse_variant(value)) variant_ = *v;
+        else send("info string unknown variant: " + raw_value);
+    }
     else {
         for (const Switch& s : Switches) {
             if (name == lower(s.name)) {
@@ -200,9 +210,9 @@ void UciServer::set_position(std::span<const std::string_view> words) {
     const auto moves_at = std::ranges::find(words, std::string_view("moves"));
     Position pos;
     if (words.size() >= 2 && words[1] == "startpos") {
-        pos = Position::start();
+        pos = Position::start(variant_);
     } else if (words.size() >= 3 && words[1] == "fen") {
-        auto parsed = Position::from_fen(join(std::span(words.begin() + 2, moves_at)));
+        auto parsed = Position::from_fen(join(std::span(words.begin() + 2, moves_at)), variant_);
         if (!parsed) {
             send("info string bad fen: " + parsed.error());
             return;

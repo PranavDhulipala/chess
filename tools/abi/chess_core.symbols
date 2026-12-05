@@ -8,28 +8,52 @@ chess::Game::undo()
 chess::PgnGame::set_tag(std::basic_string_view<char, std::char_traits<char> >, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >)
 chess::PgnGame::tag(std::basic_string_view<char, std::char_traits<char> >) const
 chess::Position::after(chess::Move const&) const
+chess::Position::atomic_in_check() const
+chess::Position::base_fen[abi:cxx11](std::basic_string_view<char, std::char_traits<char> >, std::basic_string_view<char, std::char_traits<char> >) const
+chess::Position::castling_rook(chess::CastlingRights) const
+chess::Position::chess960_start(int)
 chess::Position::compute_hash() const
 chess::Position::do_move(chess::Move const&)
+chess::Position::do_move_variant(chess::Move const&)
+chess::Position::do_null_move()
 chess::Position::fen[abi:cxx11]() const
+chess::Position::fen[abi:cxx11](chess::CastlingNotation) const
+chess::Position::fen_variant[abi:cxx11](chess::CastlingNotation) const
 chess::Position::from_fen[abi:cxx11](std::basic_string_view<char, std::char_traits<char> >)
+chess::Position::from_fen[abi:cxx11](std::basic_string_view<char, std::char_traits<char> >, chess::Variant)
+chess::Position::generate_drops(chess::MoveList&) const
 chess::Position::insufficient_material() const
 chess::Position::is_attacked(int, chess::Color) const
+chess::Position::kings_touch() const
+chess::Position::legal_after_variant_move(chess::Color) const
 chess::Position::legal_moves() const
 chess::Position::legal_moves(std::pmr::memory_resource*) const
+chess::Position::lose_castling_on(int)
 chess::Position::make_move(chess::Move const&)
+chess::Position::parse_fen[abi:cxx11](std::basic_string_view<char, std::char_traits<char> >, chess::Variant)
+chess::Position::pocket_add(chess::Color, chess::PieceType, int)
 chess::Position::put(int, chess::Piece)
 chess::Position::remove(int)
 chess::Position::same_position(chess::Position const&) const
+chess::Position::same_variant_state(chess::Position const&) const
 chess::Position::start()
+chess::Position::start(chess::Variant)
 chess::Position::undo_move(chess::Move const&, chess::UndoInfo const&)
+chess::Position::undo_move_variant(chess::Move const&, chess::UndoInfo const&)
+chess::Position::undo_null_move(chess::UndoInfo const&)
+chess::Position::variant_end(chess::Color*) const
+chess::Position::variant_hash() const
+chess::Position::variant_insufficient_material() const
 chess::ascii_board[abi:cxx11](chess::Position const&)
 chess::check_failed(char const*, char const*, std::source_location)
 chess::check_fen_text[abi:cxx11](std::basic_string_view<char, std::char_traits<char> >)
 chess::check_position[abi:cxx11](chess::Position const&)
 chess::game_from_pgn(chess::PgnGame const&)
+chess::game_result(chess::Position const&)
 chess::parse_san(chess::Position const&, std::basic_string_view<char, std::char_traits<char> >)
 chess::parse_square(std::basic_string_view<char, std::char_traits<char> >)
 chess::parse_uci(chess::Position const&, std::basic_string_view<char, std::char_traits<char> >)
+chess::parse_variant(std::basic_string_view<char, std::char_traits<char> >)
 chess::perft(chess::Position const&, int)
 chess::perft_divide(chess::Position const&, int)
 chess::pgn::tokenize(std::basic_string_view<char, std::char_traits<char> >)
@@ -42,15 +66,24 @@ chess::to_char(chess::Piece)
 chess::to_game(chess::PgnGame const&)
 chess::to_pgn(chess::Game const&, std::vector<chess::PgnTag, std::allocator<chess::PgnTag> >)
 chess::to_san[abi:cxx11](chess::Position const&, chess::Move const&)
+chess::to_string(chess::VariantEnd)
 chess::to_string[abi:cxx11](chess::GameResult const&)
 chess::to_string[abi:cxx11](chess::PgnError const&)
 chess::to_uci[abi:cxx11](chess::Move const&)
+chess::to_uci[abi:cxx11](chess::Position const&, chess::Move const&, bool)
+chess::variant_id(chess::Variant)
+chess::variant_name(chess::Variant)
 chess::write_pgn[abi:cxx11](chess::PgnGame const&)
 void chess::Position::generate<(chess::GenType)0>(chess::MoveList&) const
 void chess::Position::generate<(chess::GenType)1>(chess::MoveList&) const
 void chess::Position::generate<(chess::GenType)2>(chess::MoveList&) const
 void chess::Position::generate_castling<(chess::GenType)0>(int, chess::MoveList&) const
 void chess::Position::generate_castling<(chess::GenType)2>(int, chess::MoveList&) const
+void chess::Position::generate_castling_variant<(chess::GenType)0>(int, chess::MoveList&) const
+void chess::Position::generate_castling_variant<(chess::GenType)2>(int, chess::MoveList&) const
 void chess::Position::generate_pseudo_legal<(chess::GenType)0>(chess::MoveList&) const
 void chess::Position::generate_pseudo_legal<(chess::GenType)1>(chess::MoveList&) const
 void chess::Position::generate_pseudo_legal<(chess::GenType)2>(chess::MoveList&) const
+void chess::Position::generate_variant<(chess::GenType)0>(chess::MoveList&) const
+void chess::Position::generate_variant<(chess::GenType)1>(chess::MoveList&) const
+void chess::Position::generate_variant<(chess::GenType)2>(chess::MoveList&) const

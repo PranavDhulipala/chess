@@ -5,6 +5,7 @@
 # core-only): no engine client, no Qt. See nnue_evaluator.hpp for why.
 add_library(chess_search
     evaluator.cpp
+    variant_eval.cpp
     nnue_evaluator.cpp
     tt.cpp
     time_manager.cpp

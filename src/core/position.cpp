@@ -60,6 +60,10 @@ constexpr bool wanted([[maybe_unused]] bool capture) {
 Position Position::start() { return *from_fen(StartFen); }
 
 std::expected<Position, std::string> Position::from_fen(std::string_view fen) {
+    return parse_fen(fen, Variant::Standard);
+}
+
+std::expected<Position, std::string> Position::parse_fen(std::string_view fen, Variant variant) {
     if (auto ok = check_fen_text(fen); !ok) return std::unexpected(ok.error());  // track 3: limits first
     std::istringstream in{std::string(fen)};
     std::string placement, side, castling = "-", en_passant = "-";
@@ -123,14 +127,30 @@ std::expected<Position, std::string> Position::from_fen(std::string_view fen) {
             return std::unexpected("pawns cannot stand on the first or last rank");
     }
     if (white_kings != 1 || black_kings != 1) return std::unexpected("each side needs exactly one king");
-    if (pos.is_attacked(pos.king_square(~pos.side_), pos.side_))
+    // Track 13: atomic has its own idea of check, and crazyhouse its own piece
+    // counts; from_fen(fen, variant) checks those after this.
+    if (variant != Variant::Atomic && pos.is_attacked(pos.king_square(~pos.side_), pos.side_))
         return std::unexpected("the side not to move is in check");
-    if (auto ok = check_position(pos); !ok) return std::unexpected(ok.error());  // track 3
+    if (variant != Variant::Crazyhouse)
+        if (auto ok = check_position(pos); !ok) return std::unexpected(ok.error());  // track 3
     pos.key_ = pos.compute_hash();
     return pos;
 }
 
 std::string Position::fen() const {
+    if (variant_ != Variant::Standard) [[unlikely]] return fen_variant(CastlingNotation::XFen);  // track 13
+    std::string castling;
+    if (castling_ == NoCastling) castling += '-';
+    if (castling_ & WhiteKingSide) castling += 'K';
+    if (castling_ & WhiteQueenSide) castling += 'Q';
+    if (castling_ & BlackKingSide) castling += 'k';
+    if (castling_ & BlackQueenSide) castling += 'q';
+    return base_fen("", castling);
+}
+
+// The FEN with a given castling field; `placement_suffix` follows the piece
+// placement (a crazyhouse pocket). Promoted pieces get a '~' (crazyhouse only).
+std::string Position::base_fen(std::string_view placement_suffix, std::string_view castling) const {
     std::string out;
     for (int rank = 7; rank >= 0; --rank) {
         int empty = 0;
@@ -142,16 +162,14 @@ std::string Position::fen() const {
             }
             if (empty) out += static_cast<char>('0' + std::exchange(empty, 0));
             out += to_char(p);
+            if (is_promoted(make_square(file, rank))) out += '~';
         }
         if (empty) out += static_cast<char>('0' + empty);
         if (rank > 0) out += '/';
     }
+    out += placement_suffix;
     out += side_ == Color::White ? " w " : " b ";
-    if (castling_ == NoCastling) out += '-';
-    if (castling_ & WhiteKingSide) out += 'K';
-    if (castling_ & WhiteQueenSide) out += 'Q';
-    if (castling_ & BlackKingSide) out += 'k';
-    if (castling_ & BlackQueenSide) out += 'q';
+    out += castling;
     out += std::format(" {} {} {}", en_passant_ == NoSquare ? "-" : square_name(en_passant_), halfmove_clock_,
                        fullmove_number_);
     return out;
@@ -162,6 +180,11 @@ std::string Position::fen() const {
 // ---------------------------------------------------------------------------
 
 std::uint64_t Position::compute_hash() const {
+    if (variant_ != Variant::Standard) [[unlikely]] {  // track 13: the board part, plus the variant state
+        Position base = *this;
+        base.variant_ = Variant::Standard;
+        return base.compute_hash() ^ variant_hash();
+    }
     // BEGIN SOLUTION(track2): XOR together the keys of every piece, the side to move, castling and en passant.
     std::uint64_t key = 0;
     for (Square s = 0; s < 64; ++s)
@@ -307,6 +330,7 @@ void Position::generate_castling([[maybe_unused]] Square king_from, [[maybe_unus
     if constexpr (T == GenType::Captures) {
         return;  // castling never captures
     } else {
+        if (variant_ != Variant::Standard) [[unlikely]] return generate_castling_variant<T>(king_from, out);  // track 13
         const Color us = side_, them = ~side_;
         const int rank = us == Color::White ? 0 : 7;
         if (king_from != make_square(4, rank) || is_attacked(king_from, them)) return;
@@ -328,6 +352,7 @@ void Position::generate_castling([[maybe_unused]] Square king_from, [[maybe_unus
 
 template <GenType T>
 void Position::generate(MoveList& out) const {
+    if (variant_ != Variant::Standard) [[unlikely]] return generate_variant<T>(out);  // track 13
     const std::size_t first = out.size();
     generate_pseudo_legal<T>(out);
     // BEGIN SOLUTION(track2): Keep only legal moves: on one scratch copy, do_move, test our king, undo_move; compact in place.
@@ -354,6 +379,11 @@ void Position::generate(MoveList& out) const {
     // END SOLUTION
 }
 
+// The variant generator (position_variant.cpp) reuses the pseudo-legal one.
+template void Position::generate_pseudo_legal<GenType::All>(MoveList&) const;
+template void Position::generate_pseudo_legal<GenType::Captures>(MoveList&) const;
+template void Position::generate_pseudo_legal<GenType::Quiets>(MoveList&) const;
+
 template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::All>(MoveList&) const;
 template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::Captures>(MoveList&) const;
 template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::Quiets>(MoveList&) const;
@@ -375,7 +405,9 @@ std::pmr::vector<Move> Position::legal_moves(std::pmr::memory_resource* resource
 // ---------------------------------------------------------------------------
 
 UndoInfo Position::do_move(const Move& m) {
-    UndoInfo undo{NoPiece, castling_, en_passant_, halfmove_clock_, key_};
+    if (variant_ != Variant::Standard) [[unlikely]] return do_move_variant(m);  // track 13
+    UndoInfo undo{.captured = NoPiece, .castling = castling_, .en_passant = en_passant_,
+                  .halfmove_clock = halfmove_clock_, .key = key_};
     const Piece moving = at(m.from);
     const Color us = moving.color;
     const int rank = rank_of(m.from);
@@ -421,6 +453,7 @@ UndoInfo Position::do_move(const Move& m) {
 }
 
 void Position::undo_move(const Move& m, const UndoInfo& undo) {
+    if (variant_ != Variant::Standard) [[unlikely]] return undo_move_variant(m, undo);  // track 13
     // BEGIN SOLUTION(track2): Take the move back exactly: pieces, king cache, rook, en passant pawn, then the saved state.
     side_ = ~side_;
     if (side_ == Color::Black) --fullmove_number_;
@@ -437,7 +470,8 @@ void Position::undo_move(const Move& m, const UndoInfo& undo) {
         case MoveFlag::CastleQueen: square(make_square(0, rank)) = std::exchange(square(make_square(3, rank)), NoPiece); break;
         case MoveFlag::Normal:
         case MoveFlag::DoublePush:
-        case MoveFlag::Promotion: break;
+        case MoveFlag::Promotion:
+        case MoveFlag::Drop: break;
     }
     castling_ = undo.castling;
     en_passant_ = undo.en_passant;
@@ -448,7 +482,8 @@ void Position::undo_move(const Move& m, const UndoInfo& undo) {
 }
 
 UndoInfo Position::do_null_move() {
-    UndoInfo undo{NoPiece, castling_, en_passant_, halfmove_clock_, key_};
+    UndoInfo undo{.captured = NoPiece, .castling = castling_, .en_passant = en_passant_,
+                  .halfmove_clock = halfmove_clock_, .key = key_};
     key_ ^= zobrist::en_passant(en_passant_) ^ zobrist::keys.black_to_move;
     en_passant_ = NoSquare;
     ++halfmove_clock_;
@@ -476,6 +511,8 @@ Position Position::after(const Move& m) const {
 // ---------------------------------------------------------------------------
 
 bool Position::insufficient_material() const {
+    if (variant_ != Variant::Standard && variant_ != Variant::Chess960) [[unlikely]]
+        return variant_insufficient_material();  // track 13
     int minors = 0;
     bool has_knight = false;
     std::array<int, 2> bishops_on_color{};  // light / dark squares
@@ -501,7 +538,7 @@ bool Position::insufficient_material() const {
 
 bool Position::same_position(const Position& other) const {
     return board_ == other.board_ && side_ == other.side_ && castling_ == other.castling_ &&
-           en_passant_ == other.en_passant_;
+           en_passant_ == other.en_passant_ && (variant_ == Variant::Standard || same_variant_state(other));
 }
 
 }  // namespace chess
