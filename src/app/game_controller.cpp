@@ -99,10 +99,50 @@ void GameController::new_game(const Position& start, Color me) {
     error_.clear();
     started_ = true;
     paused_ = false;
+    reviewing_ = false;
     hint_step_ = 0;
     record_.clock.start(start.side_to_move());
     moved();
     enter_turn();
+}
+
+void GameController::load(const Game& game, Color me) {
+    abandon_engine_work();
+    set_state(GameState::Idle);
+    const Position& start = game.start_position();
+    record_ = GameRecord{Game(start), {}, ChessClock(TimeControl{}, clock_source_)};
+    for (const Move& m : game.moves()) {
+        MoveCommand c(m);  // not in the history: a loaded move can't be taken back
+        if (!c.execute(record_)) break;
+    }
+    history_.clear();
+    me_ = me;
+    end_ = {};
+    error_.clear();
+    started_ = true;
+    paused_ = false;
+    hint_step_ = 0;
+    record_.clock.start(record_.game.position().side_to_move());
+}
+
+void GameController::review(const Game& game, Color me, GameEnd end) {
+    load(game, me);
+    reviewing_ = true;
+    moved();
+    if (!finish_if_over()) finish(end);  // the board knows best how it ended (mate, stalemate...)
+}
+
+void GameController::resume_game(const Game& game, Color me) {
+    load(game, me);
+    reviewing_ = false;
+    moved();
+    enter_turn();
+}
+
+void GameController::end_game(GameEnd e) {
+    if (!started_ || state_ == GameState::GameOver) return;
+    abandon_engine_work();
+    finish(e);
 }
 
 bool GameController::play(const Move& m) {
