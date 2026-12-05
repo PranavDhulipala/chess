@@ -88,7 +88,17 @@ else()
     message(STATUS "nlohmann-json not found: chess_storage builds without JSON import/export")
 endif()
 
-find_package(libpqxx CONFIG QUIET)
+find_package(libpqxx CONFIG QUIET)                 # vcpkg
+if(NOT TARGET libpqxx::pqxx)
+    # Ubuntu's libpqxx-dev ships only a pkg-config file.
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(PQXX QUIET IMPORTED_TARGET libpqxx)
+        if(TARGET PkgConfig::PQXX)
+            add_library(libpqxx::pqxx ALIAS PkgConfig::PQXX)
+        endif()
+    endif()
+endif()
 if(TARGET libpqxx::pqxx AND WIN32)
     # Windows: the backend goes into its own DLL so that pqxx.lib never reaches
     # the link line of our programs (see the comment in pg_repository.hpp).
@@ -102,6 +112,25 @@ elseif(TARGET libpqxx::pqxx)
     target_sources(chess_storage PRIVATE pg_repository.cpp)
     target_link_libraries(chess_storage PRIVATE libpqxx::pqxx)
     target_compile_definitions(chess_storage PUBLIC CHESSCPP_HAS_POSTGRES=1)
+    # libpqxx's exception constructors take a std::source_location only if the
+    # *library* was compiled with C++20. Ubuntu's 7.8 was not, but our C++23
+    # compile sees the C++20 declarations: the link then fails. Detect it
+    # (pkg-config installs only; vcpkg builds libpqxx with our standard).
+    if(PQXX_FOUND)
+        include(CheckCXXSourceCompiles)
+        set(CMAKE_REQUIRED_INCLUDES ${PQXX_INCLUDE_DIRS})
+        set(CMAKE_REQUIRED_LIBRARIES ${PQXX_LINK_LIBRARIES})
+        check_cxx_source_compiles([[
+            #include <pqxx/except>
+            int main() { pqxx::usage_error e{"x"}; return e.what()[0] == 0; }
+        ]] CHESSCPP_PQXX_SOURCE_LOCATION_LINKS)
+        unset(CMAKE_REQUIRED_INCLUDES)
+        unset(CMAKE_REQUIRED_LIBRARIES)
+    endif()
+    if(PQXX_FOUND AND NOT CHESSCPP_PQXX_SOURCE_LOCATION_LINKS)
+        set_source_files_properties(pg_repository.cpp PROPERTIES
+            COMPILE_DEFINITIONS CHESSCPP_PQXX_NO_SOURCE_LOCATION)
+    endif()
 else()
     target_sources(chess_storage PRIVATE pg_repository.cpp)  # a stub: returns ErrorCode::Unavailable
     message(STATUS "libpqxx not found: chess_storage builds without the PostgreSQL backend")

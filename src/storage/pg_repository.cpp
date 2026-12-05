@@ -4,7 +4,23 @@
 #include <format>
 
 #ifdef CHESSCPP_HAS_POSTGRES
+#if defined(__GNUC__) && !defined(__clang__)
+// GCC 14 at -O2 reports a false "maybe uninitialized" inside std::variant
+// when it inlines libpqxx's pqxx::params. Not our code, not a real bug.
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#ifdef CHESSCPP_PQXX_NO_SOURCE_LOCATION
+// The installed libpqxx was compiled without std::source_location (see
+// CMakeLists.txt). Hide the feature macro while its headers are read, so they
+// declare the functions the library actually contains.
+#include <version>
+#pragma push_macro("__cpp_lib_source_location")
+#undef __cpp_lib_source_location
 #include <pqxx/pqxx>
+#pragma pop_macro("__cpp_lib_source_location")
+#else
+#include <pqxx/pqxx>
+#endif
 #endif
 
 namespace chess::storage {
@@ -101,6 +117,18 @@ auto guarded(F&& body) -> decltype(body()) {
     }
 }
 
+// libpqxx changed its query API between 7.x (Ubuntu 24.04 ships 7.8) and 8.x
+// (vcpkg): 7.9 added exec(query, params) and 8 deprecated exec_params. This
+// shim picks the right one, so the code below works with both.
+template <typename... Args>
+pqxx::result exec_with(pqxx::transaction_base& tx, const std::string& sql, Args&&... args) {
+#if PQXX_VERSION_MAJOR > 7 || (PQXX_VERSION_MAJOR == 7 && PQXX_VERSION_MINOR >= 9)
+    return tx.exec(sql, pqxx::params(std::forward<Args>(args)...));
+#else
+    return tx.exec_params(sql, std::forward<Args>(args)...);
+#endif
+}
+
 bool valid_result(std::string_view r) { return r == "1-0" || r == "0-1" || r == "1/2-1/2" || r == "*"; }
 
 constexpr std::string_view kGameColumns =
@@ -127,22 +155,20 @@ Result<int> pg_migrate(pqxx::connection& conn, std::span<const Migration> migrat
         for (const auto& m : migrations) {
             pqxx::work tx(conn);
             // Serialize migrators: other servers wait here until we commit.
-            tx.exec("SELECT pg_advisory_xact_lock(727274)").one_row();
+            tx.exec("SELECT pg_advisory_xact_lock(727274)");
             tx.exec(R"sql(
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version     INTEGER PRIMARY KEY,
     description TEXT NOT NULL,
     applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-))sql")
-                .no_rows();
+))sql");
             const auto current = tx.query_value<int>("SELECT coalesce(max(version), 0) FROM schema_migrations");
             if (current > migrations.back().version)
                 return fail(ErrorCode::Schema, std::format("database schema version {} is newer than this program", current));
             if (m.version <= current) continue;  // the work is rolled back: nothing to do
             tx.exec(m.sql);
-            tx.exec("INSERT INTO schema_migrations(version, description) VALUES ($1, $2)",
-                    pqxx::params{m.version, std::string(m.description)})
-                .no_rows();
+            exec_with(tx, "INSERT INTO schema_migrations(version, description) VALUES ($1, $2)", m.version,
+                      std::string(m.description));
             tx.commit();
             ++applied;
         }
@@ -163,22 +189,19 @@ public:
         if (!fens) return std::unexpected(fens.error());
         return guarded([&]() -> Result<GameId> {
             pqxx::work tx(conn_);  // rolled back by its destructor unless committed
-            const auto id = tx.exec("INSERT INTO games(white, black, event, result, start_fen, moves) "
-                                    "VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-                                    pqxx::params{game.white, game.black, game.event, game.result, game.start_fen,
-                                                 join_words(game.moves)})
-                                .one_field()
-                                .as<std::int64_t>();
+            const auto inserted = exec_with(tx,
+                                            "INSERT INTO games(white, black, event, result, start_fen, moves) "
+                                            "VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+                                            game.white, game.black, game.event, game.result, game.start_fen,
+                                            join_words(game.moves));
+            const auto id = inserted[0][0].as<std::int64_t>();
             for (std::size_t ply = 0; ply < fens->size(); ++ply) {
-                tx.exec("INSERT INTO positions(game_id, ply, fen) VALUES ($1, $2, $3)",
-                        pqxx::params{id, static_cast<int>(ply), position_key((*fens)[ply])})
-                    .no_rows();
+                exec_with(tx, "INSERT INTO positions(game_id, ply, fen) VALUES ($1, $2, $3)", id, static_cast<int>(ply),
+                          position_key((*fens)[ply]));
             }
             const auto payload =
                 std::format(R"({{"game_id":{},"result":"{}","plies":{}}})", id, game.result, game.moves.size());
-            tx.exec("INSERT INTO outbox(topic, payload) VALUES ($1, $2)",
-                    pqxx::params{std::string("game.saved"), payload})
-                .no_rows();
+            exec_with(tx, "INSERT INTO outbox(topic, payload) VALUES ($1, $2)", std::string("game.saved"), payload);
             tx.commit();
             return id;
         });
@@ -187,7 +210,7 @@ public:
     Result<std::optional<GameRecord>> get_game(GameId id) override {
         return guarded([&]() -> Result<std::optional<GameRecord>> {
             pqxx::read_transaction tx(conn_);
-            const auto rows = tx.exec(std::format("SELECT {} FROM games WHERE id = $1", kGameColumns), pqxx::params{id});
+            const auto rows = exec_with(tx, std::format("SELECT {} FROM games WHERE id = $1", kGameColumns), id);
             if (rows.empty()) return std::optional<GameRecord>{};
             return std::optional<GameRecord>{read_game(rows[0])};
         });
@@ -196,8 +219,8 @@ public:
     Result<std::vector<GameRecord>> list_games(int limit, int offset) override {
         return guarded([&]() -> Result<std::vector<GameRecord>> {
             pqxx::read_transaction tx(conn_);
-            const auto rows = tx.exec(std::format("SELECT {} FROM games ORDER BY id DESC LIMIT $1 OFFSET $2", kGameColumns),
-                                      pqxx::params{limit, offset});
+            const auto rows = exec_with(tx, std::format("SELECT {} FROM games ORDER BY id DESC LIMIT $1 OFFSET $2", kGameColumns),
+                                        limit, offset);
             std::vector<GameRecord> games;
             for (const auto& row : rows) games.push_back(read_game(row));
             return games;
@@ -207,8 +230,8 @@ public:
     Result<std::vector<GameId>> find_games_with_position(std::string_view fen) override {
         return guarded([&]() -> Result<std::vector<GameId>> {
             pqxx::read_transaction tx(conn_);
-            const auto rows = tx.exec("SELECT DISTINCT game_id FROM positions WHERE fen = $1 ORDER BY game_id",
-                                      pqxx::params{position_key(fen)});
+            const auto rows = exec_with(tx, "SELECT DISTINCT game_id FROM positions WHERE fen = $1 ORDER BY game_id",
+                                        position_key(fen));
             std::vector<GameId> ids;
             for (const auto& row : rows) ids.push_back(row[0].as<std::int64_t>());
             return ids;
@@ -219,13 +242,12 @@ public:
         if (a.depth < 0) return fail(ErrorCode::InvalidArgument, "negative depth");
         return guarded([&]() -> Result<void> {
             pqxx::work tx(conn_);
-            tx.exec(R"sql(
+            exec_with(tx, R"sql(
 INSERT INTO analysis(fen, depth, score_cp, mate, best_move, pv) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (fen, depth) DO UPDATE SET
     score_cp = excluded.score_cp, mate = excluded.mate, best_move = excluded.best_move,
     pv = excluded.pv, updated_at = now())sql",
-                    pqxx::params{position_key(a.fen), a.depth, a.score_cp, a.mate, a.best_move, a.pv})
-                .no_rows();
+                      position_key(a.fen), a.depth, a.score_cp, a.mate, a.best_move, a.pv);
             tx.commit();
             return {};
         });
@@ -234,10 +256,9 @@ ON CONFLICT (fen, depth) DO UPDATE SET
     Result<std::optional<AnalysisRecord>> get_analysis(std::string_view fen, int min_depth) override {
         return guarded([&]() -> Result<std::optional<AnalysisRecord>> {
             pqxx::read_transaction tx(conn_);
-            const auto rows = tx.exec(R"sql(
+            const auto rows = exec_with(tx, R"sql(
 SELECT fen, depth, score_cp, mate, best_move, pv FROM analysis
-WHERE fen = $1 AND depth >= $2 ORDER BY depth DESC LIMIT 1)sql",
-                                      pqxx::params{position_key(fen), min_depth});
+WHERE fen = $1 AND depth >= $2 ORDER BY depth DESC LIMIT 1)sql", position_key(fen), min_depth);
             if (rows.empty()) return std::optional<AnalysisRecord>{};
             const auto row = rows[0];
             AnalysisRecord a;
@@ -254,9 +275,8 @@ WHERE fen = $1 AND depth >= $2 ORDER BY depth DESC LIMIT 1)sql",
     Result<std::vector<OutboxEvent>> pending_events(int limit) override {
         return guarded([&]() -> Result<std::vector<OutboxEvent>> {
             pqxx::read_transaction tx(conn_);
-            const auto rows = tx.exec(
-                "SELECT id, topic, payload, attempts FROM outbox WHERE dispatched_at IS NULL ORDER BY id LIMIT $1",
-                pqxx::params{limit});
+            const auto rows = exec_with(tx,
+                "SELECT id, topic, payload, attempts FROM outbox WHERE dispatched_at IS NULL ORDER BY id LIMIT $1", limit);
             std::vector<OutboxEvent> events;
             for (const auto& row : rows)
                 events.push_back({row[0].as<std::int64_t>(), row[1].as<std::string>(), row[2].as<std::string>(),
@@ -268,8 +288,8 @@ WHERE fen = $1 AND depth >= $2 ORDER BY depth DESC LIMIT 1)sql",
     Result<void> mark_dispatched(std::int64_t event_id) override {
         return guarded([&]() -> Result<void> {
             pqxx::work tx(conn_);
-            const auto r = tx.exec("UPDATE outbox SET dispatched_at = now(), attempts = attempts + 1 WHERE id = $1",
-                                   pqxx::params{event_id});
+            const auto r = exec_with(tx, "UPDATE outbox SET dispatched_at = now(), attempts = attempts + 1 WHERE id = $1",
+                                     event_id);
             tx.commit();
             if (r.affected_rows() == 0) return fail(ErrorCode::NotFound, std::format("no outbox event {}", event_id));
             return {};
@@ -279,7 +299,7 @@ WHERE fen = $1 AND depth >= $2 ORDER BY depth DESC LIMIT 1)sql",
     Result<void> record_failed_attempt(std::int64_t event_id) override {
         return guarded([&]() -> Result<void> {
             pqxx::work tx(conn_);
-            tx.exec("UPDATE outbox SET attempts = attempts + 1 WHERE id = $1", pqxx::params{event_id});
+            exec_with(tx, "UPDATE outbox SET attempts = attempts + 1 WHERE id = $1", event_id);
             tx.commit();
             return {};
         });
