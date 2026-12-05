@@ -64,8 +64,12 @@ void GameController::add_listener(GameListener* l) { listeners_.push_back(l); }
 
 void GameController::remove_listener(GameListener* l) { std::erase(listeners_, l); }
 
-const SearchResult* GameController::analysis(const std::string& fen) const {
-    const auto it = analysis_.find(fen);
+std::string GameController::analysis_key(const std::string& fen, Variant v) {
+    return v == Variant::Standard ? fen : std::string(variant_id(v)) + ' ' + fen;
+}
+
+const SearchResult* GameController::analysis(const std::string& fen, std::optional<Variant> variant) const {
+    const auto it = analysis_.find(analysis_key(fen, variant.value_or(game_variant())));
     return it == analysis_.end() ? nullptr : &it->second;
 }
 
@@ -303,7 +307,8 @@ bool GameController::finish_if_over() {
         case EndReason::InsufficientMaterial: e = Ending::InsufficientMaterial; break;
         case EndReason::None: break;
     }
-    finish({r.outcome, e});
+    if (r.variant != VariantEnd::None) e = Ending::VariantWin;  // track 13
+    finish({r.outcome, e, r.variant});
     return true;
 }
 
@@ -326,7 +331,8 @@ void GameController::request_engine_move() {
     const auto generation = generation_;
     const auto started = clock_source_.now();
     player_.search_async(
-        {.fen = record_.game.position().fen(), .movetime = movetime, .multipv = 1, .strength = level.strength},
+        {.fen = record_.game.position().fen(), .movetime = movetime, .multipv = 1, .strength = level.strength,
+         .variant = record_.game.position().variant()},
         [this, generation, started](SearchOutcome outcome) {
             executor_.post([this, generation, started, outcome = std::move(outcome)] {
                 on_engine_result(generation, started, outcome);
@@ -374,22 +380,24 @@ void GameController::apply_engine_move(const std::string& uci) {
 // Coach
 // ---------------------------------------------------------------------------
 
-void GameController::request_analysis(const std::string& fen, Millis time) {
-    if (analysis_.contains(fen) || analysis_requested_.contains(fen)) return;
-    analysis_requested_.insert(fen);
+void GameController::request_analysis(const std::string& fen, Millis time, std::optional<Variant> variant) {
+    const Variant v = variant.value_or(game_variant());
+    std::string key = analysis_key(fen, v);
+    if (analysis_.contains(key) || analysis_requested_.contains(key)) return;
+    analysis_requested_.insert(key);
     // Analyses are keyed by FEN, not by game: they stay valid across new games and undo,
     // so unlike engine moves they need no generation check.
-    coach_.search_async({.fen = fen, .movetime = time, .multipv = 1, .strength = Strength::full()},
-                        [this, fen](SearchOutcome outcome) {
-                            executor_.post([this, fen, outcome = std::move(outcome)] { on_analysis(fen, outcome); });
+    coach_.search_async({.fen = fen, .movetime = time, .multipv = 1, .strength = Strength::full(), .variant = v},
+                        [this, key = std::move(key), fen](SearchOutcome outcome) {
+                            executor_.post([this, key, fen, outcome = std::move(outcome)] { on_analysis(key, fen, outcome); });
                         });
 }
 
-void GameController::on_analysis(const std::string& fen, const SearchOutcome& outcome) {
-    analysis_requested_.erase(fen);
-    const bool for_current = started_ && fen == record_.game.position().fen();
+void GameController::on_analysis(const std::string& key, const std::string& fen, const SearchOutcome& outcome) {
+    analysis_requested_.erase(key);
+    const bool for_current = started_ && key == analysis_key(record_.game.position().fen(), game_variant());
     if (outcome) {
-        analysis_[fen] = *outcome;
+        analysis_[key] = *outcome;
         notify([&](GameListener& l) { l.analysis_ready(fen); });
         update_feedback();
     }

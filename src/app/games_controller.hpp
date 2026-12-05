@@ -109,12 +109,14 @@ public:
     // `cache` must outlive this engine (and its pending callbacks).
     CachingEngine(IEngine& inner, storage::AnalysisCache& cache, int min_depth = 1);
 
-    // Single-line, full-strength requests are answered from the cache if
+    // Single-line, full-strength standard-chess requests (the cache is keyed
+    // by FEN, and an atomic FEN reads like a standard one) are answered from the cache if
     // possible (on the caller's thread, like an engine thread would); every
     // other request goes straight to the inner engine.
     void search_async(SearchRequest request, SearchCallback done) override;
     void stop() override { inner_.stop(); }
     void cancel_pending() override { inner_.cancel_pending(); }
+    bool supports(Variant v) const override { return inner_.supports(v); }  // track 13
 
     struct Stats {
         std::size_t hits = 0;
