@@ -52,6 +52,7 @@ add_library(chess_core ${_chess_core_kind}
     src/core/notation.cpp
     src/core/game.cpp
     src/core/perft.cpp
+    src/core/pgn.cpp
     src/core/check.cpp
     src/core/validate.cpp
 )
@@ -83,11 +84,21 @@ add_library(chess_engine
 )
 target_link_libraries(chess_engine PUBLIC chess_core Threads::Threads)
 
-# chess_app: application logic without any UI (coach, levels, lessons).
+# chess_app: application logic without any UI (coach, game and lesson
+# controllers, clocks, undo/redo, settings). No Qt: tested with fake engines.
 add_library(chess_app
     src/app/coach.cpp
+    src/app/clock.cpp
+    src/app/commands.cpp
+    src/app/game_controller.cpp
+    src/app/lesson_controller.cpp
+    src/app/ranking.cpp
+    src/app/settings.cpp
 )
 target_link_libraries(chess_app PUBLIC chess_engine)
+
+# chess_async (+ chess_asio_engine if Asio is installed): track 5.
+add_subdirectory(src/async)
 
 # Track 3: `cmake --install` support and the chessConfig.cmake package files.
 include(ChessInstall)
@@ -97,6 +108,10 @@ include(ChessInstall)
 # ---------------------------------------------------------------------------
 add_executable(chess_perft apps/perft_cli.cpp)
 target_link_libraries(chess_perft PRIVATE chess_core)
+
+# Labs: small programs with a bug on purpose, to catch with tools (docs/labs/).
+add_executable(lab_dangling_reference labs/track02/dangling_reference.cpp)
+target_link_libraries(lab_dangling_reference PRIVATE chess_core)
 
 # ---------------------------------------------------------------------------
 # Tests. Each test program is labelled with its track: ctest -L track4
@@ -144,7 +159,28 @@ function(chess_test name track)
 endfunction()
 chess_test(chess_tests track0 tests/core_tests.cpp)
 chess_test(engine_tests track4 tests/engine_tests.cpp)
-chess_test(app_tests track7 tests/app_tests.cpp)
+chess_test(async_tests track5 tests/async_tests.cpp)
+target_link_libraries(async_tests PRIVATE chess_async)
+if(CHESSCPP_HAS_ASIO)
+    chess_test(asio_engine_tests track5 tests/asio_engine_tests.cpp)
+    target_link_libraries(asio_engine_tests PRIVATE chess_asio_engine)
+    add_executable(hung_engine tests/hung_engine.cpp)  # a UCI engine that hangs on "go"
+    target_compile_definitions(asio_engine_tests PRIVATE CHESSCPP_HUNG_ENGINE="$<TARGET_FILE:hung_engine>")
+    add_dependencies(asio_engine_tests hung_engine)
+endif()
+chess_test(app_tests track7
+    tests/app_tests.cpp
+    tests/clock_tests.cpp
+    tests/game_controller_tests.cpp
+    tests/lesson_controller_tests.cpp)
+
+# Track 12: persistence (chess_storage, chess_db, storage_tests); needs SQLite.
+add_subdirectory(src/storage)
+chess_test(language_tests track1 tests/language_tests.cpp tests/pgn_tests.cpp)
+chess_test(memory_tests track2 tests/memory_tests.cpp)
+
+# Microbenchmarks (Google Benchmark, optional: skipped if it isn't installed).
+add_subdirectory(benchmarks)
 
 # Track 3: testing in depth (fixtures, parameterized, death, mocks,
 # properties, golden files), the fuzz corpus replay, the CLI end to end, and
@@ -204,7 +240,7 @@ endif()
 # The Qt 6 desktop app
 # ---------------------------------------------------------------------------
 if(CHESSCPP_BUILD_APP)
-    find_package(Qt6 6.5 QUIET COMPONENTS Widgets)
+    find_package(Qt6 6.4 QUIET COMPONENTS Widgets)
     if(NOT Qt6_FOUND)
         message(WARNING "Qt 6 not found: skipping the desktop app. "
                         "Set CMAKE_PREFIX_PATH to your Qt install, or -DCHESSCPP_BUILD_APP=OFF.")

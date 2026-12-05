@@ -1,10 +1,12 @@
 ﻿#include "ui/main_window.hpp"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -12,15 +14,15 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRandomGenerator>
-#include <QSettings>
 #include <QShortcut>
 #include <QSplitter>
 #include <QStackedWidget>
-#include <QStyle>
 #include <QTabWidget>
-#include <QTableWidget>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -30,31 +32,23 @@
 #include <format>
 
 #include "app/levels.hpp"
+#include "app/ranking.hpp"
 #include "core/notation.hpp"
 #include "ui/board_widget.hpp"
 #include "ui/eval_bar.hpp"
+#include "ui/move_list_model.hpp"
+#include "ui/move_list_view.hpp"
+#include "ui/style.hpp"
 
 using namespace chess;
 using namespace std::chrono_literals;
+using ui::qs;
 
 namespace {
 
-QString qs(std::string_view s) { return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size())); }
-
-QString gradeColor(Grade g) {
-    switch (g) {
-        case Grade::Best: return "#1b8a3a";
-        case Grade::Good: return "#4f9a2f";
-        case Grade::Inaccuracy: return "#b8960b";
-        case Grade::Mistake: return "#e0782a";
-        case Grade::Blunder: return "#d32f2f";
-    }
-    return "#000";
-}
-
 QString gradeTag(Grade g, const QString& prefix = {}) {
     return QStringLiteral("<span style='color:%1;font-weight:bold'>%2 %3%4</span>")
-        .arg(gradeColor(g), qs(grade_symbol(g)), prefix, qs(grade_name(g)));
+        .arg(ui::gradeColor(g), qs(grade_symbol(g)), prefix, qs(grade_name(g)));
 }
 
 QString colorName(Color c) { return c == Color::White ? QObject::tr("White") : QObject::tr("Black"); }
@@ -78,32 +72,37 @@ QString pieceGlyph(Piece p) {
 // Score of a position from White's point of view (engines report the side to move's view).
 Score whiteView(const Position& pos, Score s) { return pos.side_to_move() == Color::White ? s : s.flipped(); }
 
-std::string sanOf(const Position& pos, std::string_view uci) {
-    const auto m = parse_uci(pos, uci);
-    return m ? to_san(pos, *m) : std::string(uci);
-}
-
-QSettings& settings() {
-    static QSettings s("ChessCpp", "ChessCpp");
-    return s;
+QString endMessage(const GameEnd& e, Color me) {
+    const bool i_won = (e.outcome == Outcome::WhiteWins) == (me == Color::White);
+    switch (e.ending) {
+        case Ending::Checkmate: return i_won ? QObject::tr("Checkmate — you win! \U0001F389") : QObject::tr("Checkmate — Stockfish wins.");
+        case Ending::Stalemate: return QObject::tr("Stalemate — draw.");
+        case Ending::FiftyMoveRule: return QObject::tr("Draw by the 50-move rule.");
+        case Ending::ThreefoldRepetition: return QObject::tr("Draw by threefold repetition.");
+        case Ending::InsufficientMaterial: return QObject::tr("Draw — insufficient material.");
+        case Ending::Resignation: return QObject::tr("You resigned. Stockfish wins.");
+        case Ending::DrawAgreed: return QObject::tr("Draw agreed.");
+        case Ending::Timeout:
+            if (e.outcome == Outcome::Draw) return QObject::tr("Time is up, but nobody can mate: draw.");
+            return i_won ? QObject::tr("Stockfish ran out of time — you win!") : QObject::tr("Your time is up — Stockfish wins.");
+        case Ending::None: break;
+    }
+    return {};
 }
 
 }  // namespace
-
-template <typename F>
-void MainWindow::post(F f) {
-    // Queued to the UI thread. `this` is the context object: if the window is
-    // gone by then, Qt drops the call instead of running it on a dead object.
-    QMetaObject::invokeMethod(this, std::move(f), Qt::QueuedConnection);
-}
 
 // ============================================================================
 // Construction
 // ============================================================================
 
 MainWindow::MainWindow(Engines engines, std::vector<Lesson> lessons, QWidget* parent)
-    : QMainWindow(parent), engines_(std::move(engines)), lessons_(std::move(lessons)) {
+    : QMainWindow(parent), engines_(std::move(engines)), settings_(AppSettings::load(store_)) {
     setWindowTitle(tr("ChessCpp"));
+    game_ = std::make_unique<GameController>(*engines_.player, *engines_.coach, executor_, clock_source_);
+    game_->add_listener(this);
+    lesson_ = std::make_unique<LessonController>(std::move(lessons), executor_);
+    lesson_->set_listener(this);
 
     board_ = new BoardWidget;
     eval_bar_ = new EvalBar;
@@ -113,19 +112,36 @@ MainWindow::MainWindow(Engines engines, std::vector<Lesson> lessons, QWidget* pa
     sf.setPointSize(sf.pointSize() + 2);
     status_->setFont(sf);
 
+    const auto makeClock = [] {
+        auto* l = new QLabel;
+        QFont f("Consolas");
+        f.setStyleHint(QFont::Monospace);
+        f.setPointSize(16);
+        f.setBold(true);
+        l->setFont(f);
+        l->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        l->setMinimumWidth(130);
+        return l;
+    };
+    clock_top_ = makeClock();
+    clock_bottom_ = makeClock();
+
     auto* boardRow = new QHBoxLayout;
     boardRow->addWidget(eval_bar_);
     boardRow->addWidget(board_, 1);
     auto* left = new QWidget;
     auto* leftLayout = new QVBoxLayout(left);
+    leftLayout->addWidget(clock_top_, 0, Qt::AlignRight);
     leftLayout->addLayout(boardRow, 1);
+    leftLayout->addWidget(clock_bottom_, 0, Qt::AlignRight);
     leftLayout->addWidget(status_);
 
+    buildMenus();  // before the tabs: their controls mirror the menu actions
     tabs_ = new QTabWidget;
     tabs_->addTab(buildPlayTab(), tr("Play"));
     tabs_->addTab(buildLessonsTab(), tr("Lessons"));
     tabs_->addTab(buildEditorTab(), tr("Position editor"));
-    tabs_->setMinimumWidth(380);
+    tabs_->setMinimumWidth(400);
 
     auto* splitter = new QSplitter;
     splitter->addWidget(left);
@@ -133,27 +149,95 @@ MainWindow::MainWindow(Engines engines, std::vector<Lesson> lessons, QWidget* pa
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 2);
     setCentralWidget(splitter);
-    resize(1180, 760);
+    resize(1220, 800);
 
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
     connect(board_, &BoardWidget::moveChosen, this, &MainWindow::onBoardMove);
     connect(board_, &BoardWidget::squareClicked, this, &MainWindow::onEditorSquare);
 
-    auto* left_key = new QShortcut(QKeySequence(Qt::Key_Left), this);
-    connect(left_key, &QShortcut::activated, this, [this] { if (mode() == Mode::Play) goTo(shownIndex() - 1); });
-    auto* right_key = new QShortcut(QKeySequence(Qt::Key_Right), this);
-    connect(right_key, &QShortcut::activated, this, [this] { if (mode() == Mode::Play) goTo(shownIndex() + 1); });
+    // Keyboard navigation through the game (Play tab).
+    const auto navKey = [this](QKeySequence key, auto target) {
+        auto* sc = new QShortcut(key, this);
+        connect(sc, &QShortcut::activated, this, [this, target] {
+            if (mode() == Mode::Play) goTo(target(this));
+        });
+    };
+    navKey(QKeySequence(Qt::Key_Left), [](MainWindow* w) { return w->shownIndex() - 1; });
+    navKey(QKeySequence(Qt::Key_Right), [](MainWindow* w) { return w->shownIndex() + 1; });
+    navKey(QKeySequence(Qt::Key_Home), [](MainWindow*) { return 0; });
+    navKey(QKeySequence(Qt::Key_End), [](MainWindow* w) { return static_cast<int>(w->game_->game().positions().size()) - 1; });
 
-    if (const auto geometry = settings().value("window/geometry").toByteArray(); !geometry.isEmpty()) restoreGeometry(geometry);
+    // The clocks are read, not pushed: a timer asks the controller ten times a second.
+    clock_timer_ = new QTimer(this);
+    connect(clock_timer_, &QTimer::timeout, this, [this] {
+        game_->tick();
+        refreshClocks();
+    });
+    clock_timer_->start(100);
+
+    if (const auto geometry = store_.qsettings().value("window/geometry").toByteArray(); !geometry.isEmpty()) restoreGeometry(geometry);
+    applySettings();
     newGame();
 }
 
 MainWindow::~MainWindow() {
-    settings().setValue("window/geometry", saveGeometry());
-    // Stop the engines (joining their threads) while the window still exists.
+    if (!scripted_) store_.qsettings().setValue("window/geometry", saveGeometry());
+    // Stop the engines (joining their threads) first: after this no engine
+    // thread can call into the controllers, so they can go safely.
     engines_.player.reset();
     engines_.coach.reset();
     engines_.analyst.reset();
+    game_.reset();
+    lesson_.reset();
+}
+
+void MainWindow::buildMenus() {
+    QMenu* gameMenu = menuBar()->addMenu(tr("&Game"));
+    gameMenu->addAction(tr("&New game"), QKeySequence::New, this, &MainWindow::newGame);
+    act_undo_ = gameMenu->addAction(tr("&Take back"), QKeySequence::Undo, this, [this] { game_->undo(); });
+    act_redo_ = gameMenu->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] { game_->redo(); });
+    act_hint_ = gameMenu->addAction(tr("&Hint"), QKeySequence(Qt::Key_H), this, [this] {
+        if (mode() == Mode::Lessons) lessonHint();
+        else game_->hint();
+    });
+    gameMenu->addSeparator();
+    act_draw_ = gameMenu->addAction(tr("Offer &draw"), this, [this] { game_->offer_draw(); });
+    act_resign_ = gameMenu->addAction(tr("Re&sign"), this, [this] {
+        if (QMessageBox::question(this, tr("Resign"), tr("Resign this game?")) == QMessageBox::Yes) game_->resign();
+    });
+    act_pause_ = gameMenu->addAction(tr("&Pause"), QKeySequence(Qt::Key_P), this, &MainWindow::togglePause);
+    gameMenu->addSeparator();
+    gameMenu->addAction(tr("&Flip board"), QKeySequence(Qt::Key_F), this, [this] {
+        flipped_ = !flipped_;
+        refreshBoard();
+    });
+    gameMenu->addSeparator();
+    gameMenu->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
+
+    QMenu* view = menuBar()->addMenu(tr("&View"));
+    QMenu* themes = view->addMenu(tr("Board &theme"));
+    auto* group = new QActionGroup(this);
+    for (std::string_view name : board_themes()) {
+        QAction* a = themes->addAction(qs(name));
+        a->setCheckable(true);
+        a->setChecked(qs(name) == qs(settings_.theme));
+        group->addAction(a);
+        theme_actions_.push_back(a);
+        connect(a, &QAction::triggered, this, [this, name] {
+            settings_.theme = std::string(name);
+            saveSettings();
+            applySettings();
+        });
+    }
+
+    QMenu* engine = menuBar()->addMenu(tr("&Engine"));
+    engine->addAction(tr("Choose &Stockfish…"), this, [this] {
+        const QString exe = QFileDialog::getOpenFileName(this, tr("Where is Stockfish?"), qs(settings_.engine_path));
+        if (exe.isEmpty()) return;
+        settings_.engine_path = exe.toStdString();
+        saveSettings();
+        QMessageBox::information(this, tr("Engine"), tr("ChessCpp will use this engine the next time it starts."));
+    });
 }
 
 QWidget* MainWindow::buildPlayTab() {
@@ -163,29 +247,64 @@ QWidget* MainWindow::buildPlayTab() {
     auto* form = new QFormLayout;
     level_ = new QComboBox;
     for (const auto& l : levels()) level_->addItem(qs(l.name));
-    level_->setCurrentIndex(settings().value("play/level", 3).toInt());
-    connect(level_, &QComboBox::currentIndexChanged, this, [](int i) { settings().setValue("play/level", i); });
+    level_->setCurrentIndex(settings_.level);
+    connect(level_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        settings_.level = i;
+        saveSettings();
+        applySettings();  // from the engine's next move
+    });
     color_ = new QComboBox;
     color_->addItems({tr("White"), tr("Black"), tr("Random")});
-    color_->setCurrentIndex(settings().value("play/color", 0).toInt());
-    connect(color_, &QComboBox::currentIndexChanged, this, [](int i) { settings().setValue("play/color", i); });
+    color_->setCurrentIndex(settings_.color);
+    connect(color_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        settings_.color = i;
+        saveSettings();
+    });
+    time_control_ = new QComboBox;
+    for (const auto& tc : time_control_options()) time_control_->addItem(qs(tc.name));
+    time_control_->setCurrentIndex(settings_.time_control);
+    time_control_->setToolTip(tr("Takes effect with the next game"));
+    connect(time_control_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        settings_.time_control = i;
+        saveSettings();
+        applySettings();
+    });
     form->addRow(tr("Opponent:"), level_);
     form->addRow(tr("You play:"), color_);
+    form->addRow(tr("Clock:"), time_control_);
     layout->addLayout(form);
 
     auto* buttons = new QGridLayout;
     auto* new_game = new QPushButton(tr("New game"));
     take_back_ = new QPushButton(tr("Take back"));
+    redo_ = new QPushButton(tr("Redo"));
     hint_ = new QPushButton(tr("Hint"));
     auto* flip = new QPushButton(tr("Flip board"));
+    pause_ = new QPushButton(tr("Pause"));
+    draw_ = new QPushButton(tr("Offer draw"));
+    resign_ = new QPushButton(tr("Resign"));
     buttons->addWidget(new_game, 0, 0);
     buttons->addWidget(take_back_, 0, 1);
-    buttons->addWidget(hint_, 1, 0);
-    buttons->addWidget(flip, 1, 1);
+    buttons->addWidget(redo_, 0, 2);
+    buttons->addWidget(hint_, 0, 3);
+    buttons->addWidget(flip, 1, 0);
+    buttons->addWidget(pause_, 1, 1);
+    buttons->addWidget(draw_, 1, 2);
+    buttons->addWidget(resign_, 1, 3);
     layout->addLayout(buttons);
+    take_back_->setToolTip(tr("Take back your last move (Ctrl+Z)"));
+    redo_->setToolTip(tr("Replay a move you took back (Ctrl+Y)"));
+    hint_->setToolTip(tr("H"));
+    pause_->setToolTip(tr("Pause or resume the game and the clocks (P)"));
     connect(new_game, &QPushButton::clicked, this, &MainWindow::newGame);
-    connect(take_back_, &QPushButton::clicked, this, &MainWindow::takeBack);
-    connect(hint_, &QPushButton::clicked, this, &MainWindow::hint);
+    connect(take_back_, &QPushButton::clicked, this, [this] { game_->undo(); });
+    connect(redo_, &QPushButton::clicked, this, [this] { game_->redo(); });
+    connect(hint_, &QPushButton::clicked, this, [this] { game_->hint(); });
+    connect(pause_, &QPushButton::clicked, this, &MainWindow::togglePause);
+    connect(draw_, &QPushButton::clicked, this, [this] { game_->offer_draw(); });
+    connect(resign_, &QPushButton::clicked, this, [this] {
+        if (QMessageBox::question(this, tr("Resign"), tr("Resign this game?")) == QMessageBox::Yes) game_->resign();
+    });
     connect(flip, &QPushButton::clicked, this, [this] {
         flipped_ = !flipped_;
         refreshBoard();
@@ -194,49 +313,45 @@ QWidget* MainWindow::buildPlayTab() {
     auto* coachBox = new QGroupBox(tr("Coach"));
     auto* coachLayout = new QVBoxLayout(coachBox);
     coach_on_ = new QCheckBox(tr("Grade my moves"));
-    coach_on_->setChecked(settings().value("play/coach", true).toBool());
+    coach_on_->setChecked(settings_.coach);
     connect(coach_on_, &QCheckBox::toggled, this, [this](bool on) {
-        settings().setValue("play/coach", on);
-        refreshMoveList();
+        settings_.coach = on;
+        saveSettings();
+        move_model_->setShowGrades(on);
     });
     coach_ = new QLabel;
     coach_->setWordWrap(true);
     coach_->setTextFormat(Qt::RichText);
-    coach_->setMinimumHeight(70);
+    coach_->setMinimumHeight(64);
     coach_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     coachLayout->addWidget(coach_on_);
     coachLayout->addWidget(coach_);
     layout->addWidget(coachBox);
 
-    moves_ = new QTableWidget(0, 3);
-    moves_->setHorizontalHeaderLabels({"#", tr("White"), tr("Black")});
-    moves_->verticalHeader()->hide();
-    moves_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    moves_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    moves_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    moves_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    moves_->setSelectionMode(QAbstractItemView::SingleSelection);
-    moves_->setMinimumHeight(140);
-    connect(moves_, &QTableWidget::cellClicked, this, [this](int row, int col) {
-        if (auto* item = moves_->item(row, col); item && item->data(Qt::UserRole).isValid())
-            goTo(item->data(Qt::UserRole).toInt() + 1);
+    move_model_ = new MoveListModel(this);
+    move_model_->setShowGrades(settings_.coach);
+    moves_ = new MoveListView;
+    moves_->setModel(move_model_);
+    moves_->setMinimumHeight(130);
+    connect(moves_, &QListView::clicked, this, [this](const QModelIndex& index) {
+        goTo(index.data(MoveListModel::PlyRole).toInt() + 1);
     });
     layout->addWidget(moves_, 2);
 
     auto* nav = new QHBoxLayout;
-    nav_first_ = new QPushButton(QStringLiteral("⏮"));
+    nav_first_ = new QPushButton(QStringLiteral("|◀"));
     nav_prev_ = new QPushButton(QStringLiteral("◀"));
     nav_next_ = new QPushButton(QStringLiteral("▶"));
-    nav_last_ = new QPushButton(QStringLiteral("⏭"));
+    nav_last_ = new QPushButton(QStringLiteral("▶|"));
     for (auto* b : {nav_first_, nav_prev_, nav_next_, nav_last_}) nav->addWidget(b);
-    nav_first_->setToolTip(tr("Start of the game"));
+    nav_first_->setToolTip(tr("Start of the game (Home)"));
     nav_prev_->setToolTip(tr("Previous move (Left arrow)"));
     nav_next_->setToolTip(tr("Next move (Right arrow)"));
-    nav_last_->setToolTip(tr("Back to the game"));
+    nav_last_->setToolTip(tr("Back to the game (End)"));
     connect(nav_first_, &QPushButton::clicked, this, [this] { goTo(0); });
     connect(nav_prev_, &QPushButton::clicked, this, [this] { goTo(shownIndex() - 1); });
     connect(nav_next_, &QPushButton::clicked, this, [this] { goTo(shownIndex() + 1); });
-    connect(nav_last_, &QPushButton::clicked, this, [this] { goTo(static_cast<int>(game_.positions().size()) - 1); });
+    connect(nav_last_, &QPushButton::clicked, this, [this] { goTo(static_cast<int>(game_->game().positions().size()) - 1); });
     layout->addLayout(nav);
 
     rank_button_ = new QPushButton(tr("Rank all moves (best to worst)"));
@@ -273,9 +388,6 @@ QWidget* MainWindow::buildLessonsTab() {
     lesson_list_ = new QTreeWidget;
     lesson_list_->setHeaderHidden(true);
     listLayout->addWidget(lesson_list_);
-    connect(lesson_list_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
-        if (item->data(0, Qt::UserRole).isValid()) startLesson(item->data(0, Qt::UserRole).toInt());
-    });
     connect(lesson_list_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
         if (item->data(0, Qt::UserRole).isValid()) startLesson(item->data(0, Qt::UserRole).toInt());
     });
@@ -317,8 +429,8 @@ QWidget* MainWindow::buildLessonsTab() {
     layout->addLayout(row1);
     layout->addLayout(row2);
     connect(hint, &QPushButton::clicked, this, &MainWindow::lessonHint);
-    connect(retry, &QPushButton::clicked, this, [this] { if (lesson_) startLesson(lesson_->index); });
-    connect(lesson_next_, &QPushButton::clicked, this, [this] { if (lesson_) startLesson(lesson_->index + 1); });
+    connect(retry, &QPushButton::clicked, this, [this] { if (lesson_->active()) startLesson(lesson_->index()); });
+    connect(lesson_next_, &QPushButton::clicked, this, [this] { if (lesson_->active()) startLesson(lesson_->index() + 1); });
     connect(lesson_play_on_, &QPushButton::clicked, this, &MainWindow::lessonPlayOn);
     connect(all, &QPushButton::clicked, this, &MainWindow::showLessonList);
     lesson_pages_->addWidget(page);
@@ -455,25 +567,36 @@ MainWindow::Mode MainWindow::mode() const {
 void MainWindow::onTabChanged(int) {
     hints_.clear();
     switch (mode()) {
-        case Mode::Play:
-            flipped_ = me_ == Color::Black;
-            setStatus(over_ ? status_->text() : myTurn() ? tr("Your move.") : tr("Stockfish is thinking…"));
-            if (over_) checkGameOver();
-            break;
+        case Mode::Play: flipped_ = game_->me() == Color::Black; break;
         case Mode::Lessons:
-            if (!lesson_) showLessonList();
-            else flipped_ = lessons_[static_cast<std::size_t>(lesson_->index)].learner == Color::Black;
+            if (!lesson_->active()) showLessonList();
+            else flipped_ = lesson_->lesson().learner == Color::Black;
             break;
-        case Mode::Editor:
-            setStatus(tr("Editing a position."));
-            openEditor();
-            break;
+        case Mode::Editor: openEditor(); break;
     }
     refreshBoard();
+    refreshStatus();
 }
 
 // ============================================================================
-// Play
+// Settings
+// ============================================================================
+
+void MainWindow::applySettings() {
+    GameSettings gs = game_->settings();
+    gs.level = settings_.level;
+    gs.time_control = time_control_options()[static_cast<std::size_t>(settings_.time_control)].tc;
+    game_->set_settings(gs);
+    board_->setTheme(ui::boardTheme(qs(settings_.theme)));
+    for (QAction* a : theme_actions_) a->setChecked(a->text() == qs(settings_.theme));
+}
+
+void MainWindow::saveSettings() {
+    if (!scripted_) settings_.save(store_);
+}
+
+// ============================================================================
+// Play: commands go to the GameController
 // ============================================================================
 
 void MainWindow::newGame() {
@@ -483,250 +606,126 @@ void MainWindow::newGame() {
 }
 
 void MainWindow::startGame(const Position& start, Color me) {
-    ++generation_;
-    engines_.player->cancel_pending();
-    engines_.analyst->cancel_pending();
-    game_ = Game(start);
-    notes_.clear();
-    me_ = me;
-    over_ = false;
-    engine_thinking_ = false;
     view_ = -1;
-    hint_step_ = 0;
     hints_.clear();
     flipped_ = me == Color::Black;
     clearRanking();
+    shown_plies_ = 0;
+    move_model_->setStart(start.fullmove_number(), start.side_to_move() == Color::Black);
     setCoach(tr("<span style='color:gray'>Make a move and the coach will grade it.</span>"));
     if (tabs_->currentIndex() != 0) tabs_->setCurrentIndex(0);
-    refreshBoard();
-    refreshMoveList();
-    requestAnalysis(start.fen());
-    if (checkGameOver()) return;
-    if (start.side_to_move() != me_) requestEngineMove();
-    else setStatus(start.in_check() ? tr("Check! Your move.") : tr("Your move."));
+    game_->new_game(start, me);
 }
 
-bool MainWindow::myTurn() const {
-    return !over_ && !engine_thinking_ && view_ < 0 && game_.position().side_to_move() == me_;
+void MainWindow::onBoardMove(Move m) {
+    if (mode() == Mode::Lessons) return onLessonMove(m);
+    if (mode() == Mode::Play && view_ < 0) game_->play(m);
+}
+
+void MainWindow::togglePause() {
+    if (game_->paused()) game_->resume();
+    else game_->pause();
+    refreshControls();
+    refreshStatus();
 }
 
 const Position& MainWindow::shownPosition() const {
-    const auto positions = game_.positions();
+    const auto positions = game_->game().positions();
     if (view_ < 0 || view_ >= static_cast<int>(positions.size())) return positions.back();
     return positions[static_cast<std::size_t>(view_)];
 }
 
 int MainWindow::shownIndex() const {
-    return view_ < 0 ? static_cast<int>(game_.positions().size()) - 1 : view_;
+    return view_ < 0 ? static_cast<int>(game_->game().positions().size()) - 1 : view_;
 }
 
 void MainWindow::goTo(int index) {
-    const int last = static_cast<int>(game_.positions().size()) - 1;
+    const int last = static_cast<int>(game_->game().positions().size()) - 1;
     index = std::clamp(index, 0, last);
+    const int before = shownIndex();
     view_ = index == last ? -1 : index;
     hints_.clear();
-    if (view_ >= 0) setStatus(tr("Reviewing move %1 of %2. Press ⏭ to go back to the game.").arg(index).arg(last));
-    else if (!over_) setStatus(myTurn() ? tr("Your move.") : tr("Stockfish is thinking…"));
-    else checkGameOver();
     refreshBoard();
-    refreshMoveList();
-    requestAnalysis(shownPosition().fen(), 400ms);
+    if (index == before + 1) board_->animateMove(game_->game().moves()[static_cast<std::size_t>(index - 1)]);
+    move_model_->setCurrentPly(index - 1);
+    if (index > 0) moves_->scrollTo(move_model_->index(index - 1));
+    refreshStatus();
+    game_->request_analysis(shownPosition().fen(), 400ms);
 }
 
-void MainWindow::onBoardMove(Move m) {
-    if (mode() == Mode::Lessons) return onLessonMove(m);
-    if (mode() == Mode::Play && myTurn()) playUserMove(m);
+// ============================================================================
+// GameListener: the controller tells us what changed (UI thread)
+// ============================================================================
+
+void MainWindow::state_changed(GameState, GameState) {
+    refreshBoard();
+    refreshStatus();
 }
 
-void MainWindow::playUserMove(Move m) {
-    const Position before = game_.position();
-    const std::string san = to_san(before, m);
-    if (!game_.play(m)) return;
-    notes_.push_back({san, std::nullopt, {}});
-    hint_step_ = 0;
+void MainWindow::position_changed() {
+    const Game& g = game_->game();
+    const std::size_t plies = g.moves().size();
+    move_model_->setNotes(game_->notes());
+    move_model_->setCurrentPly(static_cast<int>(plies) - 1);
+    if (plies > 0) moves_->scrollTo(move_model_->index(static_cast<int>(plies) - 1));
+    view_ = -1;
     hints_.clear();
     refreshBoard();
-    refreshMoveList();
-    requestAnalysis(game_.position().fen());
-    updateFeedback();
-    if (checkGameOver()) return;
-    requestEngineMove();
+    // Slide the engine's move in (the player's own move is already where they dropped it).
+    if (plies == shown_plies_ + 1 && g.position().side_to_move() == game_->me()) board_->animateMove(g.moves().back());
+    if (plies < shown_plies_) setCoach(tr("<span style='color:gray'>Move taken back. Try to find a better one!</span>"));
+    shown_plies_ = plies;
+    if (!rank_fen_.empty() && rank_fen_ != shownPosition().fen()) clearRanking();
 }
 
-void MainWindow::requestEngineMove() {
-    engine_thinking_ = true;
-    refreshControls();
-    setStatus(tr("Stockfish is thinking…"));
-    const auto& level = levels()[static_cast<std::size_t>(std::clamp(level_->currentIndex(), 0, 10))];
-    const auto gen = generation_;
-    const auto started = std::chrono::steady_clock::now();
-    engines_.player->search_async(
-        {.fen = game_.position().fen(), .movetime = level.movetime, .multipv = 1, .strength = level.strength},
-        [this, gen, started](SearchOutcome outcome) {
-            post([this, gen, started, outcome] {
-                if (gen != generation_) return;  // the game changed meanwhile
-                if (!outcome || outcome->bestmove.empty()) {
-                    engine_thinking_ = false;
-                    setStatus(tr("Engine error: %1").arg(outcome ? tr("no move") : qs(outcome.error())));
-                    refreshControls();
-                    return;
-                }
-                // Don't answer instantly: a short pause makes the game easier to follow.
-                const auto elapsed = std::chrono::steady_clock::now() - started;
-                const auto wait = std::max<long long>(0, (450ms - std::chrono::duration_cast<std::chrono::milliseconds>(elapsed)).count());
-                QTimer::singleShot(static_cast<int>(wait), this, [this, gen, move = outcome->bestmove] {
-                    if (gen == generation_) applyEngineMove(move);
-                });
-            });
-        });
+void MainWindow::analysis_ready(const std::string& fen) {
+    const Position& shown = mode() == Mode::Lessons && lesson_->active() ? lesson_->game().position() : shownPosition();
+    if (fen == shown.fen()) refreshEval();
 }
 
-void MainWindow::applyEngineMove(const std::string& uci) {
-    const Position before = game_.position();
-    const auto m = parse_uci(before, uci);
-    engine_thinking_ = false;
-    if (!m || !game_.play(*m)) {
-        setStatus(tr("The engine sent an illegal move: %1").arg(qs(uci)));
-        return;
-    }
-    notes_.push_back({to_san(before, *m), std::nullopt, {}});
-    view_ = -1;
-    refreshBoard();
-    refreshMoveList();
-    requestAnalysis(game_.position().fen());
-    if (checkGameOver()) return;
-    setStatus(game_.position().in_check() ? tr("Check! Your move.") : tr("Your move."));
-    refreshControls();
+void MainWindow::feedback_ready(std::size_t ply) {
+    move_model_->setNotes(game_->notes());
+    if (ply + 2 >= game_->notes().size()) showFeedback(ply);  // the player's latest move
 }
 
-bool MainWindow::checkGameOver() {
-    const GameResult r = game_.result();
-    if (r.outcome == Outcome::Ongoing) {
-        over_ = false;
-        return false;
+void MainWindow::showFeedback(std::size_t ply) {
+    if (!coach_on_->isChecked()) return;
+    const PlyNote& note = game_->notes()[ply];
+    if (!note.feedback) return;
+    const Feedback& fb = *note.feedback;
+    QString html = gradeTag(fb.grade, qs(note.san) + ": ");
+    if (!fb.note.empty()) html += "<br>" + qs(fb.note);
+    if (fb.grade != Grade::Best) {
+        html += tr("<br>Best was <b>%1</b>.").arg(qs(note.best_san));
+        if (fb.grade == Grade::Mistake || fb.grade == Grade::Blunder)
+            html += tr(" <span style='color:gray'>Tip: press <b>Take back</b> and look for it.</span>");
     }
-    over_ = true;
-    engine_thinking_ = false;
-    QString msg;
-    switch (r.reason) {
-        case EndReason::Checkmate: {
-            const bool i_won = (r.outcome == Outcome::WhiteWins) == (me_ == Color::White);
-            msg = i_won ? tr("Checkmate — you win! \U0001F389") : tr("Checkmate — Stockfish wins.");
-            break;
-        }
-        case EndReason::Stalemate: msg = tr("Stalemate — draw."); break;
-        case EndReason::FiftyMoveRule: msg = tr("Draw by the 50-move rule."); break;
-        case EndReason::ThreefoldRepetition: msg = tr("Draw by threefold repetition."); break;
-        case EndReason::InsufficientMaterial: msg = tr("Draw — insufficient material."); break;
-        case EndReason::None: break;
-    }
-    if (view_ < 0) setStatus(msg);
-    refreshControls();
-    refreshEval();
-    return true;
+    const auto positions = game_->game().positions();
+    if (const SearchResult* after = game_->analysis(positions[ply + 1].fen()); after && after->score())
+        html += tr("<br><span style='color:gray'>Position: %1.</span>").arg(qs(describe_position(*after->score())));
+    setCoach(html);
 }
 
-void MainWindow::takeBack() {
-    if (game_.moves().empty() || mode() != Mode::Play) return;
-    ++generation_;
-    engines_.player->cancel_pending();
-    view_ = -1;
-    game_.undo();
-    notes_.pop_back();
-    while (!game_.moves().empty() && game_.position().side_to_move() != me_) {
-        game_.undo();
-        notes_.pop_back();
-    }
-    over_ = false;
-    engine_thinking_ = false;
-    hint_step_ = 0;
-    hints_.clear();
-    setCoach(tr("<span style='color:gray'>Move taken back. Try to find a better one!</span>"));
-    refreshBoard();
-    refreshMoveList();
-    if (game_.position().side_to_move() != me_) requestEngineMove();
-    else setStatus(tr("Your move."));
-}
-
-void MainWindow::hint() {
-    if (!myTurn()) return;
-    const std::string fen = game_.position().fen();
-    const auto it = analysis_.find(fen);
-    if (it == analysis_.end() || it->second.bestmove.empty()) {
-        setCoach(tr("The coach is still thinking — press Hint again in a moment."));
-        requestAnalysis(fen);
-        return;
-    }
-    const auto m = parse_uci(game_.position(), it->second.bestmove);
-    if (!m) return;
-    hint_step_ = std::min(hint_step_ + 1, 2);
-    if (hint_step_ == 1) {
-        hints_ = {m->from};
-        setCoach(tr("Hint: move the highlighted piece. Press <b>Hint</b> again to see where."));
-    } else {
-        hints_ = {m->from, m->to};
-        setCoach(tr("Hint: the best move is <b>%1</b>.").arg(qs(to_san(game_.position(), *m))));
-    }
+void MainWindow::hint_ready(const Hint& h) {
+    hints_ = {h.from};
+    if (h.to) hints_.push_back(*h.to);
     board_->setHints(hints_);
+    if (h.step == 1) setCoach(tr("Hint: move the highlighted piece. Press <b>Hint</b> again to see where."));
+    else setCoach(tr("Hint: the best move is <b>%1</b>.").arg(qs(h.san)));
+}
+
+void MainWindow::draw_answered(bool accepted) {
+    setCoach(accepted ? tr("Stockfish <b>accepts</b> your draw offer.")
+                      : tr("Stockfish <b>declines</b> the draw: it thinks it is better. Play on!"));
+}
+
+void MainWindow::engine_error(const std::string& what) {
+    status_->setText(tr("Engine problem: %1").arg(qs(what)));
 }
 
 // ============================================================================
 // Coach and analysis
 // ============================================================================
-
-void MainWindow::requestAnalysis(const std::string& fen, std::chrono::milliseconds time) {
-    if (analysis_.contains(fen) || analysis_requested_.contains(fen)) return;
-    analysis_requested_.insert(fen);
-    engines_.coach->search_async({.fen = fen, .movetime = time, .multipv = 1, .strength = Strength::full()},
-                                 [this, fen](SearchOutcome outcome) {
-                                     post([this, fen, outcome] {
-                                         analysis_requested_.erase(fen);
-                                         if (!outcome) return;  // cancelled or failed: it is optional
-                                         analysis_[fen] = *outcome;
-                                         onAnalysis(fen);
-                                     });
-                                 });
-}
-
-void MainWindow::onAnalysis(const std::string&) {
-    refreshEval();
-    updateFeedback();
-}
-
-void MainWindow::updateFeedback() {
-    const auto positions = game_.positions();
-    const auto moves = game_.moves();
-    for (std::size_t i = 0; i < notes_.size() && i < moves.size(); ++i) {
-        PlyNote& note = notes_[i];
-        const Position& before = positions[i];
-        if (note.feedback || before.side_to_move() != me_) continue;  // graded already, or not my move
-        const auto pre = analysis_.find(before.fen());
-        const auto post = analysis_.find(positions[i + 1].fen());
-        if (pre == analysis_.end() || post == analysis_.end()) continue;
-        const auto pre_score = pre->second.score();
-        const auto post_score = post->second.score();
-        if (!pre_score || !post_score || pre->second.bestmove.empty()) continue;
-
-        const bool is_best = to_uci(moves[i]) == pre->second.bestmove;
-        note.feedback = assess_move(*pre_score, *post_score, is_best);
-        note.best_san = sanOf(before, pre->second.bestmove);
-
-        // Show it in the coach box if this is my latest move.
-        const bool latest = i + 2 >= notes_.size();
-        if (!latest || !coach_on_->isChecked()) continue;
-        const Feedback& fb = *note.feedback;
-        QString html = gradeTag(fb.grade, qs(note.san) + ": ");
-        if (!fb.note.empty()) html += "<br>" + qs(fb.note);
-        if (fb.grade != Grade::Best) {
-            html += tr("<br>Best was <b>%1</b>.").arg(qs(note.best_san));
-            if (fb.grade == Grade::Mistake || fb.grade == Grade::Blunder)
-                html += tr(" <span style='color:gray'>Tip: press <b>Take back</b> and look for it.</span>");
-        }
-        html += tr("<br><span style='color:gray'>Position: %1.</span>").arg(qs(describe_position(*post_score)));
-        setCoach(html);
-    }
-    refreshMoveList();
-}
 
 void MainWindow::clearRanking() {
     rank_fen_.clear();
@@ -747,45 +746,28 @@ void MainWindow::rankMoves() {
     rank_info_->setText(tr("Stockfish is checking all %1 moves…").arg(legal.size()));
     const int n = static_cast<int>(legal.size());
     const auto time = std::chrono::milliseconds(std::min(4000, 1200 + 60 * n));
+    // Engine thread: only post. UI thread: check the request is still current, then fill the widget.
     engines_.analyst->search_async({.fen = fen, .movetime = time, .multipv = n, .strength = Strength::full()},
                                    [this, fen](SearchOutcome outcome) {
-                                       post([this, fen, outcome] {
+                                       executor_.post([this, fen, outcome] {
                                            if (fen != rank_fen_) return;  // a newer ranking was requested
                                            if (!outcome) {
                                                rank_info_->setText(tr("Error: %1").arg(qs(outcome.error())));
                                                return;
                                            }
-                                           const auto pos = Position::from_fen(fen);
-                                           if (!pos) return;
-                                           struct Entry { Move move; Score score; };
-                                           std::vector<Entry> scored;
-                                           std::vector<Move> unscored = pos->legal_moves();
-                                           for (const auto& line : outcome->lines) {
-                                               if (line.pv.empty()) continue;
-                                               const auto m = parse_uci(*pos, line.pv.front());
-                                               if (!m) continue;
-                                               if (std::erase(unscored, *m) == 0) continue;  // duplicate
-                                               scored.push_back({*m, line.score});
-                                           }
-                                           std::ranges::stable_sort(scored, std::greater{}, [](const Entry& e) { return to_centipawns(e.score); });
-                                           const int best = scored.empty() ? 0 : to_centipawns(scored.front().score);
-                                           const QString side = colorName(pos->side_to_move());
+                                           const auto p = Position::from_fen(fen);
+                                           if (!p) return;
                                            rank_info_->setText(tr("%1 to move. Scores are from %1's side: + is good for %1. "
-                                                                  "Hover a move to see it on the board.").arg(side));
+                                                                  "Hover a move to see it on the board.")
+                                                                   .arg(colorName(p->side_to_move())));
                                            int rankNo = 1;
-                                           for (const auto& e : scored) {
-                                               const int cp = to_centipawns(e.score);
-                                               const Grade g = classify(win_chance(best) - win_chance(cp), cp == best);
-                                               auto* item = new QTreeWidgetItem({QString::number(rankNo++), qs(to_san(*pos, e.move)),
-                                                                                 qs(grade_symbol(g)) + " " + qs(grade_name(g)),
-                                                                                 qs(to_string(e.score))});
-                                               item->setForeground(2, QColor(gradeColor(g)));
-                                               item->setData(0, Qt::UserRole, qs(to_uci(e.move)));
-                                               rank_->addTopLevelItem(item);
-                                           }
-                                           for (const auto& m : unscored) {
-                                               auto* item = new QTreeWidgetItem({"", qs(to_san(*pos, m)), tr("not scored"), ""});
-                                               item->setData(0, Qt::UserRole, qs(to_uci(m)));
+                                           for (const RankedMove& r : rank_moves(*p, *outcome)) {
+                                               auto* item = r.score ? new QTreeWidgetItem({QString::number(rankNo++), qs(to_san(*p, r.move)),
+                                                                                           qs(grade_symbol(r.grade)) + " " + qs(grade_name(r.grade)),
+                                                                                           qs(to_string(*r.score))})
+                                                                    : new QTreeWidgetItem({"", qs(to_san(*p, r.move)), tr("not scored"), ""});
+                                               if (r.score) item->setForeground(2, QColor(ui::gradeColor(r.grade)));
+                                               item->setData(0, Qt::UserRole, qs(to_uci(r.move)));
                                                rank_->addTopLevelItem(item);
                                            }
                                        });
@@ -793,11 +775,11 @@ void MainWindow::rankMoves() {
 }
 
 // ============================================================================
-// Position editor
+// Position editor (presentation only: it produces a FEN)
 // ============================================================================
 
 void MainWindow::openEditor() {
-    const Position& p = mode() == Mode::Lessons && lesson_ ? lesson_->game.position() : shownPosition();
+    const Position& p = lesson_->active() ? lesson_->game().position() : shownPosition();
     for (Square s = 0; s < 64; ++s) editor_board_[static_cast<std::size_t>(s)] = p.at(s);
     editor_side_->setCurrentIndex(p.side_to_move() == Color::White ? 0 : 1);
     const std::uint8_t r = p.castling_rights();
@@ -877,17 +859,17 @@ void MainWindow::playFromEditor() {
 }
 
 // ============================================================================
-// Lessons
+// Lessons: commands go to the LessonController
 // ============================================================================
 
 void MainWindow::showLessonList() {
-    ++lesson_generation_;
-    lesson_.reset();
-    const QStringList done = settings().value("lessons/done").toStringList();
+    lesson_->stop();
+    const QStringList done = store_.qsettings().value("lessons/done").toStringList();
     lesson_list_->clear();
     QTreeWidgetItem* category = nullptr;
-    for (std::size_t i = 0; i < lessons_.size(); ++i) {
-        const Lesson& l = lessons_[i];
+    const auto& lessons = lesson_->lessons();
+    for (std::size_t i = 0; i < lessons.size(); ++i) {
+        const Lesson& l = lessons[i];
         if (!category || category->text(0) != qs(l.category)) {
             category = new QTreeWidgetItem(lesson_list_, {qs(l.category)});
             QFont f = category->font(0);
@@ -902,142 +884,88 @@ void MainWindow::showLessonList() {
         if (solved) item->setForeground(0, QColor("#1b8a3a"));
     }
     lesson_pages_->setCurrentIndex(0);
-    setStatus(tr("Pick a lesson."));
+    refreshStatus();
     refreshBoard();
 }
 
 void MainWindow::startLesson(int index) {
-    if (index < 0 || index >= static_cast<int>(lessons_.size())) return;
-    const Lesson& l = lessons_[static_cast<std::size_t>(index)];
-    auto pos = Position::from_fen(l.fen);
-    if (!pos) {
-        setStatus(tr("Broken lesson position: %1").arg(qs(pos.error())));
-        return;
-    }
-    ++lesson_generation_;
-    lesson_ = LessonState{index, Game(*pos), 0, false, false, 0};
-    flipped_ = l.learner == Color::Black;
-    hints_.clear();
-    lesson_category_->setText(tr("%1 · lesson %2 of %3").arg(qs(l.category)).arg(index + 1).arg(lessons_.size()));
+    if (index < 0 || index >= static_cast<int>(lesson_->lessons().size())) return;
+    const Lesson& l = lesson_->lessons()[static_cast<std::size_t>(index)];
+    lesson_category_->setText(tr("%1 · lesson %2 of %3").arg(qs(l.category)).arg(index + 1).arg(lesson_->lessons().size()));
     lesson_title_->setText(qs(l.name));
     lesson_text_->setText(qs(l.text));
     lesson_message_->clear();
     lesson_next_->hide();
     lesson_play_on_->hide();
     lesson_pages_->setCurrentIndex(1);
-    refreshBoard();
-    lessonAutoPlay();
-}
-
-void MainWindow::lessonAutoPlay() {
-    if (!lesson_) return;
-    const Lesson& l = lessons_[static_cast<std::size_t>(lesson_->index)];
-    if (!l.line.empty() && lesson_->step < l.line.size() && lesson_->game.position().side_to_move() != l.learner) {
-        lesson_->busy = true;
-        setStatus(tr("Opponent is moving…"));
-        refreshBoard();
-        const auto gen = lesson_generation_;
-        QTimer::singleShot(600, this, [this, gen] {
-            if (gen != lesson_generation_ || !lesson_) return;
-            const Lesson& les = lessons_[static_cast<std::size_t>(lesson_->index)];
-            lesson_->game.play_uci(les.line[lesson_->step]);
-            ++lesson_->step;
-            lesson_->hint = 0;
-            hints_.clear();
-            lessonAutoPlay();
-        });
-        return;
-    }
-    lesson_->busy = false;
-    if (!l.line.empty() && lesson_->step >= l.line.size()) return lessonComplete();
-    setStatus(tr("%1 to move: your turn.").arg(colorName(lesson_->game.position().side_to_move())));
-    refreshBoard();
+    flipped_ = l.learner == Color::Black;
+    hints_.clear();
+    lesson_plies_ = 0;
+    if (!lesson_->start(index)) status_->setText(tr("Broken lesson position."));
 }
 
 void MainWindow::onLessonMove(Move m) {
-    if (!lesson_ || lesson_->done || lesson_->busy) return;
-    const Lesson& l = lessons_[static_cast<std::size_t>(lesson_->index)];
-    const Position before = lesson_->game.position();
-    const QString san = qs(to_san(before, m));
     hints_.clear();
-    if (l.goal_mate) {
-        const Position after = before.after(m);
-        if (after.in_check() && after.legal_moves().empty()) {
-            lesson_->game.play(m);
-            refreshBoard();
-            return lessonComplete();
-        }
-        lesson_message_->setText(tr("<span style='color:#e0782a'>%1 is not checkmate%2. Try again!</span>")
-                                     .arg(san, after.in_check() ? tr(": the king can still escape, or the check can be stopped") : QString()));
-        refreshBoard();
-        return;
+    const LessonMoveResult r = lesson_->play(m);
+    switch (r.verdict) {
+        case LessonVerdict::Ignored: break;
+        case LessonVerdict::Correct: lesson_message_->clear(); break;
+        case LessonVerdict::Solved: break;  // lesson_completed() writes the message
+        case LessonVerdict::NotMate:
+            lesson_message_->setText(tr("<span style='color:#e0782a'>%1 is not checkmate%2. Try again!</span>")
+                                         .arg(qs(r.san), r.gives_check ? tr(": the king can still escape, or the check can be stopped") : QString()));
+            break;
+        case LessonVerdict::WrongMove:
+            lesson_message_->setText(tr("<span style='color:#e0782a'>%1 isn’t the move we’re looking for. Try again, or press Hint.</span>").arg(qs(r.san)));
+            break;
     }
-    if (lesson_->step < l.line.size() && to_uci(m) == l.line[lesson_->step]) {
-        lesson_message_->clear();
-        lesson_->game.play(m);
-        ++lesson_->step;
-        lesson_->hint = 0;
-        refreshBoard();
-        lessonAutoPlay();
-        return;
-    }
-    lesson_message_->setText(tr("<span style='color:#e0782a'>%1 isn’t the move we’re looking for. Try again, or press Hint.</span>").arg(san));
     refreshBoard();
 }
 
 void MainWindow::lessonHint() {
-    if (!lesson_ || lesson_->done || lesson_->busy) return;
-    const Lesson& l = lessons_[static_cast<std::size_t>(lesson_->index)];
-    const Position& pos = lesson_->game.position();
-    std::string uci;
-    if (!l.line.empty() && lesson_->step < l.line.size()) {
-        uci = l.line[lesson_->step];
-    } else if (auto it = analysis_.find(pos.fen()); it != analysis_.end()) {
-        uci = it->second.bestmove;
-    } else {
-        lesson_message_->setText(tr("Thinking about a hint… press Hint again in a moment."));
-        requestAnalysis(pos.fen(), 500ms);
-        return;
-    }
-    const auto m = parse_uci(pos, uci);
-    if (!m) return;
-    lesson_->hint = std::min(lesson_->hint + 1, 2);
-    if (lesson_->hint == 1) {
-        hints_ = {m->from};
-        lesson_message_->setText(tr("Hint: use the highlighted piece. Press <b>Hint</b> again to see where it goes."));
-    } else {
-        hints_ = {m->from, m->to};
-        lesson_message_->setText(tr("Hint: play <b>%1</b>.").arg(qs(to_san(pos, *m))));
-    }
+    const auto h = lesson_->hint();
+    if (!h) return;
+    hints_ = {h->from};
+    if (h->to) hints_.push_back(*h->to);
+    lesson_message_->setText(h->step == 1 ? tr("Hint: use the highlighted piece. Press <b>Hint</b> again to see where it goes.")
+                                          : tr("Hint: play <b>%1</b>.").arg(qs(h->san)));
     board_->setHints(hints_);
 }
 
-void MainWindow::lessonComplete() {
-    if (!lesson_) return;
-    const Lesson& l = lessons_[static_cast<std::size_t>(lesson_->index)];
-    lesson_->done = true;
-    lesson_->busy = false;
-    QStringList done = settings().value("lessons/done").toStringList();
-    if (!done.contains(qs(l.name))) {
-        done << qs(l.name);
-        settings().setValue("lessons/done", done);
-    }
-    lesson_message_->setText(tr("<span style='color:#1b8a3a'><b>✓ Correct!</b></span> ") + qs(l.done));
-    setStatus(tr("Lesson complete!"));
-    lesson_next_->setVisible(lesson_->index + 1 < static_cast<int>(lessons_.size()));
-    lesson_play_on_->setVisible(!lesson_->game.position().legal_moves().empty());
-    refreshBoard();
+void MainWindow::lessonPlayOn() {
+    if (!lesson_->active()) return;
+    startGame(lesson_->game().position(), lesson_->lesson().learner);
 }
 
-void MainWindow::lessonPlayOn() {
-    if (!lesson_) return;
-    const Position pos = lesson_->game.position();
-    const Color me = lessons_[static_cast<std::size_t>(lesson_->index)].learner;
-    startGame(pos, me);
+void MainWindow::lesson_changed() {
+    if (mode() != Mode::Lessons) return;
+    if (lesson_->active()) {
+        const Game& g = lesson_->game();
+        refreshBoard();
+        if (g.moves().size() == lesson_plies_ + 1 && g.position().side_to_move() == lesson_->lesson().learner)
+            board_->animateMove(g.moves().back());  // the opponent's reply
+        lesson_plies_ = g.moves().size();
+        if (lesson_->done()) {
+            lesson_next_->setVisible(lesson_->index() + 1 < static_cast<int>(lesson_->lessons().size()));
+            lesson_play_on_->setVisible(!g.position().legal_moves().empty());
+        }
+    }
+    refreshStatus();
+}
+
+void MainWindow::lesson_completed(const Lesson& l) {
+    if (!scripted_) {
+        QStringList done = store_.qsettings().value("lessons/done").toStringList();
+        if (!done.contains(qs(l.name))) {
+            done << qs(l.name);
+            store_.qsettings().setValue("lessons/done", done);
+        }
+    }
+    lesson_message_->setText(tr("<span style='color:#1b8a3a'><b>✓ Correct!</b></span> ") + qs(l.done));
 }
 
 // ============================================================================
-// Refreshing widgets
+// Refreshing widgets from state
 // ============================================================================
 
 void MainWindow::refreshBoard() {
@@ -1048,19 +976,17 @@ void MainWindow::refreshBoard() {
             board_->setEditMode(false);
             board_->setPosition(shownPosition());
             const int idx = shownIndex();
-            board_->setLastMove(idx > 0 ? std::optional(game_.moves()[static_cast<std::size_t>(idx - 1)]) : std::nullopt);
-            board_->setMovableColor(myTurn() ? std::optional(me_) : std::nullopt);
+            board_->setLastMove(idx > 0 ? std::optional(game_->game().moves()[static_cast<std::size_t>(idx - 1)]) : std::nullopt);
+            board_->setMovableColor(game_->my_turn() && view_ < 0 ? std::optional(game_->me()) : std::nullopt);
             break;
         }
         case Mode::Lessons: {
             board_->setEditMode(false);
-            if (lesson_) {
-                const Game& g = lesson_->game;
-                const Color learner = lessons_[static_cast<std::size_t>(lesson_->index)].learner;
+            if (lesson_->active()) {
+                const Game& g = lesson_->game();
                 board_->setPosition(g.position());
                 board_->setLastMove(g.moves().empty() ? std::nullopt : std::optional(g.moves().back()));
-                const bool can_move = !lesson_->done && !lesson_->busy && g.position().side_to_move() == learner;
-                board_->setMovableColor(can_move ? std::optional(learner) : std::nullopt);
+                board_->setMovableColor(lesson_->can_move() ? std::optional(lesson_->lesson().learner) : std::nullopt);
             } else {
                 board_->setPosition(shownPosition());
                 board_->setLastMove(std::nullopt);
@@ -1076,9 +1002,9 @@ void MainWindow::refreshBoard() {
             break;
     }
     board_->setHints(hints_);
-    if (mode() == Mode::Play && rank_fen_ != shownPosition().fen() && !rank_fen_.empty()) clearRanking();
     refreshEval();
     refreshControls();
+    refreshClocks();
 }
 
 void MainWindow::refreshEval() {
@@ -1086,73 +1012,91 @@ void MainWindow::refreshEval() {
         eval_bar_->setScore(std::nullopt);
         return;
     }
-    const Position& pos = mode() == Mode::Lessons && lesson_ ? lesson_->game.position() : shownPosition();
+    const Position& pos = mode() == Mode::Lessons && lesson_->active() ? lesson_->game().position() : shownPosition();
     if (pos.legal_moves().empty()) {
         if (pos.in_check()) eval_bar_->setMated(pos.side_to_move());
         else eval_bar_->setScore(Score::cp(0));
         return;
     }
-    const auto it = analysis_.find(pos.fen());
-    if (it == analysis_.end()) {
-        requestAnalysis(pos.fen(), 400ms);
+    const SearchResult* a = game_->analysis(pos.fen());
+    if (!a) {
+        game_->request_analysis(pos.fen(), 400ms);
         return;  // keep showing the previous value until the new one arrives
     }
-    if (const auto s = it->second.score()) eval_bar_->setScore(whiteView(pos, *s));
-}
-
-void MainWindow::refreshMoveList() {
-    moves_->clearContents();
-    const Position& start = game_.start_position();
-    const int offset = start.side_to_move() == Color::Black ? 1 : 0;
-    const int plies = static_cast<int>(notes_.size());
-    moves_->setRowCount((plies + offset + 1) / 2);
-    const int shown_ply = shownIndex() - 1;
-    for (int i = 0; i < plies; ++i) {
-        const int k = i + offset;
-        const int row = k / 2;
-        const PlyNote& n = notes_[static_cast<std::size_t>(i)];
-        if (!moves_->item(row, 0)) {
-            auto* num = new QTableWidgetItem(QString::number(start.fullmove_number() + row) + ".");
-            num->setForeground(QColor("gray"));
-            moves_->setItem(row, 0, num);
-        }
-        QString text = qs(n.san);
-        auto* item = new QTableWidgetItem;
-        if (n.feedback && coach_on_->isChecked()) {
-            text += "  " + qs(grade_symbol(n.feedback->grade));
-            item->setForeground(QColor(gradeColor(n.feedback->grade)));
-            QString tip = qs(grade_name(n.feedback->grade));
-            if (!n.feedback->note.empty()) tip += "\n" + qs(n.feedback->note);
-            if (n.feedback->grade != Grade::Best) tip += tr("\nBest was %1").arg(qs(n.best_san));
-            item->setToolTip(tip);
-        }
-        item->setText(text);
-        item->setData(Qt::UserRole, i);
-        if (i == shown_ply) {
-            QFont f = item->font();
-            f.setBold(true);
-            item->setFont(f);
-            item->setBackground(QColor(255, 236, 160));
-            item->setForeground(n.feedback && coach_on_->isChecked() ? QColor(gradeColor(n.feedback->grade)) : QColor(Qt::black));
-        }
-        moves_->setItem(row, 1 + k % 2, item);
-    }
-    if (view_ < 0) moves_->scrollToBottom();
+    if (const auto s = a->score()) eval_bar_->setScore(whiteView(pos, *s));
 }
 
 void MainWindow::refreshControls() {
     const bool play = mode() == Mode::Play;
-    take_back_->setEnabled(play && !game_.moves().empty());
-    hint_->setEnabled(play && myTurn());
+    const bool live = game_->started() && game_->state() != GameState::GameOver;
+    take_back_->setEnabled(play && game_->can_undo());
+    redo_->setEnabled(play && game_->can_redo() && game_->state() != GameState::GameOver);
+    hint_->setEnabled(play && game_->my_turn() && view_ < 0);
+    draw_->setEnabled(play && game_->my_turn());
+    resign_->setEnabled(play && live);
+    pause_->setEnabled(play && live);
+    pause_->setText(game_->paused() ? tr("Resume") : tr("Pause"));
+    act_undo_->setEnabled(take_back_->isEnabled());
+    act_redo_->setEnabled(redo_->isEnabled());
+    act_draw_->setEnabled(draw_->isEnabled());
+    act_resign_->setEnabled(resign_->isEnabled());
+    act_pause_->setEnabled(pause_->isEnabled());
+    act_pause_->setText(pause_->text());
     const int idx = shownIndex();
-    const int last = static_cast<int>(game_.positions().size()) - 1;
+    const int last = static_cast<int>(game_->game().positions().size()) - 1;
     nav_first_->setEnabled(idx > 0);
     nav_prev_->setEnabled(idx > 0);
     nav_next_->setEnabled(idx < last);
     nav_last_->setEnabled(idx < last);
 }
 
-void MainWindow::setStatus(const QString& text) { status_->setText(text); }
+void MainWindow::refreshStatus() {
+    QString text;
+    if (mode() == Mode::Editor) {
+        text = tr("Editing a position.");
+    } else if (mode() == Mode::Lessons) {
+        if (!lesson_->active()) text = tr("Pick a lesson.");
+        else if (lesson_->done()) text = tr("Lesson complete!");
+        else if (lesson_->busy()) text = tr("Opponent is moving…");
+        else text = tr("%1 to move: your turn.").arg(colorName(lesson_->game().position().side_to_move()));
+    } else if (view_ >= 0) {
+        const int last = static_cast<int>(game_->game().positions().size()) - 1;
+        text = tr("Reviewing move %1 of %2. Press End to go back to the game.").arg(view_).arg(last);
+    } else {
+        const bool check = game_->game().position().in_check();
+        switch (game_->state()) {
+            case GameState::Idle:
+                text = !game_->last_error().empty() ? tr("Engine problem: %1. Press Resume to try again.").arg(qs(game_->last_error()))
+                       : game_->paused()            ? tr("Paused. Press Resume (P) to continue.")
+                                                    : tr("Press New game to start.");
+                break;
+            case GameState::PlayerToMove: text = check ? tr("Check! Your move.") : tr("Your move."); break;
+            case GameState::EngineThinking: text = tr("Stockfish is thinking…"); break;
+            case GameState::CoachAnalysing: text = tr("The coach is looking at the position…"); break;
+            case GameState::GameOver: text = endMessage(game_->end(), game_->me()); break;
+        }
+    }
+    status_->setText(text);
+}
+
+void MainWindow::refreshClocks() {
+    const ChessClock& c = game_->clock();
+    const bool show = mode() == Mode::Play && c.enabled();
+    clock_top_->setVisible(show);
+    clock_bottom_->setVisible(show);
+    if (!show) return;
+    const Color bottom = flipped_ ? Color::Black : Color::White;
+    const auto paint = [&](QLabel* label, Color side) {
+        const bool active = c.running() && c.active() == side;
+        const bool low = c.remaining(side) < std::chrono::seconds(20);
+        label->setText(QStringLiteral("%1  %2").arg(side == Color::White ? QStringLiteral("♔") : QStringLiteral("♚"), qs(format_clock(c.remaining(side)))));
+        const QString background = active ? (low ? QStringLiteral("#c62828") : QStringLiteral("#2e3b2e")) : QStringLiteral("#e8e8e8");
+        const QString foreground = active ? QStringLiteral("white") : QStringLiteral("#333");
+        label->setStyleSheet(QStringLiteral("padding: 2px 10px; border-radius: 4px; background: %1; color: %2;").arg(background, foreground));
+    };
+    paint(clock_bottom_, bottom);
+    paint(clock_top_, ~bottom);
+}
 
 void MainWindow::setCoach(const QString& html) { coach_->setText(html); }
 
@@ -1168,30 +1112,39 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 // Smoke-test script
 // ============================================================================
 
-void MainWindow::runScript(QStringList moves, int tab, int lesson, bool rank, QString screenshot) {
+void MainWindow::runScript(Script script) {
+    scripted_ = true;
+    if (!script.theme.isEmpty()) {
+        settings_.theme = script.theme.toStdString();
+        applySettings();
+    }
+    if (script.clock >= 0 && script.clock < static_cast<int>(time_control_options().size())) {
+        time_control_->setCurrentIndex(script.clock);  // applySettings() via the signal (not saved: scripted_)
+        newGame();
+    }
     auto* timer = new QTimer(this);
     auto finish_at = std::make_shared<std::optional<std::chrono::steady_clock::time_point>>();
     connect(timer, &QTimer::timeout, this, [=, this]() mutable {
-        if (!moves.isEmpty()) {
-            if (!myTurn()) return;
-            const auto m = parse_uci(game_.position(), moves.takeFirst().toStdString());
-            if (m) playUserMove(*m);
+        if (!script.moves.isEmpty()) {
+            if (!game_->my_turn()) return;
+            const auto m = parse_uci(game_->game().position(), script.moves.takeFirst().toStdString());
+            if (m) game_->play(*m);
             return;
         }
-        if (engine_thinking_) return;
-        if (rank) {
+        if (game_->state() == GameState::EngineThinking) return;
+        if (script.rank) {
             rankMoves();
-            rank = false;
+            script.rank = false;
         }
-        if (tab >= 0) {
-            tabs_->setCurrentIndex(tab);
-            if (lesson >= 0) startLesson(lesson);
-            tab = -1;
+        if (script.tab >= 0) {
+            tabs_->setCurrentIndex(script.tab);
+            if (script.lesson >= 0) startLesson(script.lesson);
+            script.tab = -1;
         }
         if (!*finish_at) *finish_at = std::chrono::steady_clock::now() + 5s;  // let the coach catch up
         if (std::chrono::steady_clock::now() < **finish_at) return;
         timer->stop();
-        grab().save(screenshot);
+        grab().save(script.screenshot);
         QApplication::quit();
     });
     timer->start(300);

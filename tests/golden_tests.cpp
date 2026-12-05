@@ -2,10 +2,13 @@
 // reviewed by eye once: perft-divide listings, board drawings, a game record.
 // A change to the output shows up as a readable diff of tests/golden/.
 
+#include <algorithm>
 #include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -25,10 +28,15 @@ using chess::test::matches_golden;
 std::string divide_text(std::string_view fen, int depth) {
     const auto pos = Position::from_fen(fen);
     if (!pos) return "invalid FEN: " + pos.error();
+    // Sorted by move text: the golden file pins the counts, not the order in
+    // which the move generator happens to produce moves (that changed in track 2).
+    std::vector<std::pair<std::string, std::uint64_t>> lines;
+    for (const auto& [move, nodes] : perft_divide(*pos, depth)) lines.emplace_back(to_uci(move), nodes);
+    std::ranges::sort(lines);
     std::string out;
     std::uint64_t total = 0;
-    for (const auto& [move, nodes] : perft_divide(*pos, depth)) {
-        out += std::format("{}: {}\n", to_uci(move), nodes);
+    for (const auto& [uci, nodes] : lines) {
+        out += std::format("{}: {}\n", uci, nodes);
         total += nodes;
     }
     out += std::format("\nNodes searched: {}\n", total);
