@@ -1,0 +1,48 @@
+#pragma once
+// A game: the starting position plus the moves played, with undo and
+// game-over detection (checkmate, stalemate, 50-move rule, repetition,
+// insufficient material).
+
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/position.hpp"
+
+namespace chess {
+
+enum class Outcome { Ongoing, WhiteWins, BlackWins, Draw };
+enum class EndReason { None, Checkmate, Stalemate, FiftyMoveRule, ThreefoldRepetition, InsufficientMaterial };
+
+struct GameResult {
+    Outcome outcome = Outcome::Ongoing;
+    EndReason reason = EndReason::None;
+    bool operator==(const GameResult&) const = default;
+};
+std::string to_string(const GameResult& r);  // e.g. "1-0 (checkmate)"
+
+class Game {
+public:
+    explicit Game(Position start = Position::start());
+
+    const Position& position() const { return positions_.back(); }
+    const Position& start_position() const { return positions_.front(); }
+    std::span<const Move> moves() const { return moves_; }
+
+    // Each returns false (and changes nothing) if the move is not legal here.
+    bool play(const Move& m);
+    bool play_uci(std::string_view uci);
+    bool play_san(std::string_view san);
+
+    // Takes back the last move. Returns false if there is nothing to undo.
+    bool undo();
+
+    GameResult result() const;
+
+private:
+    std::vector<Position> positions_;  // positions_[i] is the position before moves_[i]
+    std::vector<Move> moves_;
+};
+
+}  // namespace chess
