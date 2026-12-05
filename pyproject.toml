@@ -1,0 +1,41 @@
+# The `chesscpp` Python package (track 10C): `pip install .` builds the
+# pybind11 extension with CMake through scikit-build-core.
+#
+#   python -m venv .venv && . .venv/bin/activate      (Windows: .venv\Scripts\activate)
+#   pip install .            # or: pip wheel . -w dist
+#   python -c "import chesscpp; print(chesscpp.Position().legal_moves())"
+#
+# Only the `chesscpp_python` target is built, and only the "python" install
+# component goes into the wheel; the Qt app is switched off.
+
+[build-system]
+requires = ["scikit-build-core>=0.8", "pybind11>=2.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "chesscpp"
+version = "0.2.0"
+description = "ChessCpp's chess rules and NNUE evaluator for Python"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.8"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.scikit-build]
+cmake.version = ">=3.24"
+cmake.build-type = "Release"
+build-dir = "build/wheel-{wheel_tag}"
+build.targets = ["chesscpp_python"]
+install.components = ["python"]
+wheel.packages = []
+sdist.exclude = ["build", ".claude", "data/*.pgn"]
+
+[tool.scikit-build.cmake.define]
+CHESSCPP_BUILD_APP = "OFF"
+CHESSCPP_CUDA = "OFF"
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]

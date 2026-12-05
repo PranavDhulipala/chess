@@ -6,7 +6,7 @@ set -euo pipefail
 sudo apt-get update
 sudo apt-get install -y \
     build-essential g++-14 gcc-14 clang clang-tidy clang-format lld \
-    cmake ninja-build pkg-config ccache git python3 \
+    cmake ninja-build pkg-config ccache git python3 python3-dev python3-venv python3-pip \
     gdb valgrind strace ltrace \
     libgtest-dev libgmock-dev libbenchmark-dev \
     libasio-dev libsqlite3-dev sqlite3 nlohmann-json3-dev libssl-dev \

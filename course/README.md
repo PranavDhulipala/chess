@@ -50,6 +50,7 @@ order, but the roadmap order builds up best.
 | 6. Linux systems: chess_analyzerd (Linux only) | [track06.md](track06.md) | ✅ |
 | 7. Architecture: Qt app (GameController, state machine, clocks, undo/redo) | [track07.md](track07.md) | ✅ |
 | 8. Networking: online play server (TCP framing, TLS, REST, WebSocket, UDP discovery, gRPC) | [track08.md](track08.md) | ✅ |
+| 10. SIMD, GPU and Python: NNUE evaluator, AVX2, batching (CUDA optional), pybind11 | [track10.md](track10.md) | ✅ (CUDA path untested without a GPU) |
 | 12. Persistence and API design | [track12.md](track12.md) | ✅ part 1 (ops not yet) |
 
 The rest follow [ROADMAP.md](../ROADMAP.md) and are added track by track.

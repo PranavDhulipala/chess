@@ -90,6 +90,13 @@
       "inherits": "linux-clang",
       "binaryDir": "${sourceDir}/build/linux-clang-tidy",
       "cacheVariables": { "CHESSCPP_CLANG_TIDY": "ON", "CHESSCPP_BUILD_APP": "OFF" }
+    },
+    {
+      "name": "linux-gcc-cuda",
+      "displayName": "Linux: GCC 14, Ninja, Release, with the CUDA backend (needs nvcc; GPU architectures: native, else all-major)",
+      "inherits": "linux-gcc",
+      "binaryDir": "${sourceDir}/build/linux-gcc-cuda",
+      "cacheVariables": { "CHESSCPP_CUDA": "ON" }
     }
   ],
   "buildPresets": [
@@ -104,7 +111,8 @@
     { "name": "linux-gcc-coverage", "configurePreset": "linux-gcc-coverage" },
     { "name": "linux-clang", "configurePreset": "linux-clang" },
     { "name": "linux-clang-fuzz", "configurePreset": "linux-clang-fuzz" },
-    { "name": "linux-clang-tidy", "configurePreset": "linux-clang-tidy" }
+    { "name": "linux-clang-tidy", "configurePreset": "linux-clang-tidy" },
+    { "name": "linux-gcc-cuda", "configurePreset": "linux-gcc-cuda" }
   ],
   "testPresets": [
     {
@@ -145,6 +153,7 @@
       "output": { "outputOnFailure": true },
       "filter": { "include": { "label": "fuzz" } },
       "environment": { "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1" }
-    }
+    },
+    { "name": "linux-gcc-cuda", "configurePreset": "linux-gcc-cuda", "output": { "outputOnFailure": true } }
   ]
 }
