@@ -99,7 +99,7 @@ TEST_F(Controller, BlackWaitsForTheEngine) {
     EXPECT_EQ(gc.state(), GameState::EngineThinking);
     ASSERT_EQ(player.pending(), 1u);
     EXPECT_EQ(player.request().fen, Position::start().fen());
-    EXPECT_FALSE(gc.play(m("e7e5")));  // not my turn
+    EXPECT_FALSE(gc.play(m("e2e4")));  // a legal move, but it's not my turn
 }
 
 // --- playing ---------------------------------------------------------------------
