@@ -108,7 +108,7 @@ Kiwipete.
 | 8 | 1.33 s | 2.88 s | 6.30 s | 10.5 s | 2.0x | 2.52 M |
 
 4 threads vs 1 thread, 100 ms per move, 200 games: W 103 / D 72 / L 25,
-**+143.1 +/- 39.9 Elo**, about what doubling the thinking time is worth.
+**+143.1 +/- 39.9 Elo**.
 
 nps grows almost linearly (4.5x at 8 threads); time to depth grows much
 more slowly (2x), because the helpers search mostly the same tree and help
