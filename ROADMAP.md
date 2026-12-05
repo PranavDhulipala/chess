@@ -197,6 +197,15 @@ Set this up early so every later track uses it.
 
 *Done:* the engine uses the trained network; CPU vs SIMD vs GPU curves; `pip install` works.
 
+**10D. Self-play retraining** (extension; the GPU helps but is not required)
+- Today's network imitates PeSTO from random positions and loses about 540 Elo to it (`docs/labs/track09.md`, section 6). Fix the data, not the network:
+- **Data generation in C++:** many concurrent self-play games of our engine (fixed nodes per move, random opening plies, adjudication), each position labelled with its search score *and* the game result; a compact binary format; filters (no positions in check, no captures pending); deduplication. Throughput is the lab: positions per second per core.
+- **Training in PyTorch** (on the GPU when present, CPU otherwise): the same 768→256→32→1 shape, loss on a blend of score (sigmoid-scaled) and result, quantization-aware export to the existing `.nnue` format; the C++ loader and AVX2/CUDA inference stay unchanged.
+- **The loop:** generate → train → SPRT against the current default (`chess_match --sprt`) → promote only on H1. Each generation is versioned with its data, seed and Elo.
+- **Lab:** Elo per generation; how much data a gain costs; what the search depth of the labels buys.
+
+*Done:* a retrained network wins the SPRT against PeSTO and becomes the default again; the loop is one script; every promoted network has its match result recorded.
+
 ### 11. Security and release engineering
 **Security**
 - Threat model the system (STRIDE): server, daemon, plugins, engine process, file formats.
@@ -246,6 +255,16 @@ Set this up early so every later track uses it.
 
 *Done:* every variant passes published perft numbers; standard perft speed is unchanged; every scenario is checked with Stockfish; all modes can be started from the app.
 
+### 14. Deep reinforcement learning: an AlphaZero-style engine (needs an NVIDIA GPU to train)
+- **The network:** a residual CNN over the board as 8×8 planes (pieces, repetition, castling, side to move) with a policy head (moves as 73×8×8) and a value head; written in PyTorch, exported to ONNX.
+- **Inference in C++:** ONNX Runtime (CUDA execution provider, CPU fallback) or LibTorch behind one `PolicyValueNet` interface; batched evaluation with a queue that gathers leaf positions from many search threads.
+- **MCTS:** PUCT selection, Dirichlet noise at the root, virtual loss for parallel search, tree reuse between moves, temperature for move choice in early plies.
+- **Self-play and training loop:** workers play games against themselves, a replay buffer feeds training, new networks are gated by an SPRT match against the previous best (as in 10D). Checkpoints, metrics and resumable runs.
+- **As an engine:** `IEngine` and UCI like track 9, so the app, `chess_match` and the coach can use it; compare against our alpha-beta engine and Stockfish skill levels.
+- **Lab:** Elo against training steps; batch size vs GPU utilisation vs nodes per second; MCTS against alpha-beta at equal time; what a small network on one GPU can and cannot learn (scale it honestly: real AlphaZero used thousands of TPUs).
+
+*Done:* a training run on one GPU produces a network that beats a random mover by a wide margin and measurably improves across generations; the engine plays in the app; the lab records the learning curve.
+
 ## Practices throughout
 
 - **Code review:** every track lands as a pull request with a self-review checklist, then a review.
@@ -272,6 +291,8 @@ Set this up early so every later track uses it.
 | Retries, idempotency, session recovery, rate limiting, auth | 8 |
 | SIMD, CUDA, GPU profiling | 10 |
 | Python/C++ interop, NumPy, wheels | 10 |
+| Self-play data pipelines, PyTorch training, quantization-aware export | 10D, 14 |
+| Deep RL: MCTS, policy/value networks, ONNX Runtime / LibTorch inference, batched GPU serving | 14 |
 | Security, supply chain, sandboxing | 11 |
 | CI/CD, reproducible builds, SBOM, signing, releases | 11 |
 | Databases, migrations, caching, durable queues, schema evolution | 12 |
@@ -284,3 +305,4 @@ Set this up early so every later track uses it.
 - MSVC 19.34 (VS 2022 17.4) lacks `std::print`, `std::generator` and `views::enumerate`. Writing your own `generator<T>` in track 5 is part of the learning; updating Visual Studio adds the rest.
 - Linux-only parts (`perf`, Valgrind, `rr`, ELF, seccomp, systemd) need Ubuntu: WSL (`wsl --install -d Ubuntu-24.04`) or a Linux machine.
 - Track 10B needs an NVIDIA GPU (local or cloud).
+- Track 14 needs an NVIDIA GPU to train (an RTX 3070-class card is enough for a small network) plus PyTorch and ONNX Runtime; inference falls back to the CPU.

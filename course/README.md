@@ -55,6 +55,8 @@ order, but the roadmap order builds up best.
 | 11. Security and release engineering (sandbox, fuzzing: Linux) | [track11.md](track11.md) | ✅ |
 | 12. Persistence, API design and production operations | [track12.md](track12.md) | ✅ |
 | 13. Game modes, variants and practice | [track13.md](track13.md) | ✅ |
+| 10D. Self-play retraining of the NNUE network | (planned) | ⏳ needs the Ubuntu GPU machine for training at scale |
+| 14. Deep RL: AlphaZero-style engine (MCTS, PyTorch, ONNX Runtime) | (planned) | ⏳ needs an NVIDIA GPU |
 
 The rest follow [ROADMAP.md](../ROADMAP.md) and are added track by track.
 
