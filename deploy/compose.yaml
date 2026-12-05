@@ -16,7 +16,10 @@
 #   docker compose -f docker/compose.yaml -f deploy/compose.yaml up -d
 # (later files override earlier ones service by service).
 #
-# All relative paths below resolve against this file's directory (deploy/).
+# Paths are written as ../deploy/... on purpose. With several -f files,
+# Compose resolves relative paths against the directory of the FIRST file;
+# docker/ and deploy/ are siblings, so ../deploy/x points at the same file
+# whether this compose file comes first or after track 11's.
 
 name: chesscpp
 
@@ -37,9 +40,9 @@ services:
       - "${CHESS_PORT:-7878}:7878"
     volumes:
       # Feature flags, re-read by the server when the file changes.
-      # Swap in another file for a drill: CHESS_FLAGS_FILE=./flags.db-slow.json
+      # Swap in another file for a drill: CHESS_FLAGS_FILE=../deploy/flags.db-slow.json
       - type: bind
-        source: ${CHESS_FLAGS_FILE:-./flags.json}
+        source: ${CHESS_FLAGS_FILE:-../deploy/flags.json}
         target: /etc/chesscpp/flags.json
         read_only: true
     healthcheck:
@@ -92,7 +95,7 @@ services:
       # Allows `curl -X POST localhost:9090/-/reload` after editing rules.
       - --web.enable-lifecycle
     volumes:
-      - ./prometheus:/etc/prometheus:ro
+      - ../deploy/prometheus:/etc/prometheus:ro
       - promdata:/prometheus
     ports:
       - "9090:9090"
@@ -107,8 +110,8 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/chess_server.json
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - ../deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../deploy/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafanadata:/var/lib/grafana
     ports:
       - "3000:3000"
