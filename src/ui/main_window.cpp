@@ -19,7 +19,9 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRandomGenerator>
+#include <QPainter>
 #include <QShortcut>
+#include <QStandardPaths>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabWidget>
@@ -39,6 +41,15 @@
 #include "ui/move_list_model.hpp"
 #include "ui/move_list_view.hpp"
 #include "ui/style.hpp"
+#include "search/nnue_evaluator.hpp"
+#ifdef CHESSCPP_HAS_GAMES_DB
+#include <QDir>
+#include "storage/sqlite_repository.hpp"
+#include "ui/games_panel.hpp"
+#endif
+#ifdef CHESSCPP_HAS_ONLINE
+#include "ui/online_dialog.hpp"
+#endif
 
 using namespace chess;
 using namespace std::chrono_literals;
@@ -72,22 +83,30 @@ QString pieceGlyph(Piece p) {
 // Score of a position from White's point of view (engines report the side to move's view).
 Score whiteView(const Position& pos, Score s) { return pos.side_to_move() == Color::White ? s : s.flipped(); }
 
-QString endMessage(const GameEnd& e, Color me) {
+// `them`: the opponent's name ("Stockfish", "ChessCpp engine", an online user).
+QString endMessage(const GameEnd& e, Color me, const QString& them) {
     const bool i_won = (e.outcome == Outcome::WhiteWins) == (me == Color::White);
     switch (e.ending) {
-        case Ending::Checkmate: return i_won ? QObject::tr("Checkmate — you win! \U0001F389") : QObject::tr("Checkmate — Stockfish wins.");
+        case Ending::Checkmate: return i_won ? QObject::tr("Checkmate — you win! \U0001F389") : QObject::tr("Checkmate — %1 wins.").arg(them);
         case Ending::Stalemate: return QObject::tr("Stalemate — draw.");
         case Ending::FiftyMoveRule: return QObject::tr("Draw by the 50-move rule.");
         case Ending::ThreefoldRepetition: return QObject::tr("Draw by threefold repetition.");
         case Ending::InsufficientMaterial: return QObject::tr("Draw — insufficient material.");
-        case Ending::Resignation: return QObject::tr("You resigned. Stockfish wins.");
+        case Ending::Resignation: return i_won ? QObject::tr("%1 resigned — you win!").arg(them) : QObject::tr("You resigned. %1 wins.").arg(them);
         case Ending::DrawAgreed: return QObject::tr("Draw agreed.");
         case Ending::Timeout:
             if (e.outcome == Outcome::Draw) return QObject::tr("Time is up, but nobody can mate: draw.");
-            return i_won ? QObject::tr("Stockfish ran out of time — you win!") : QObject::tr("Your time is up — Stockfish wins.");
+            return i_won ? QObject::tr("%1 ran out of time — you win!").arg(them) : QObject::tr("Your time is up — %1 wins.").arg(them);
         case Ending::None: break;
     }
-    return {};
+    // A stored game (or a result decided elsewhere) without a known reason.
+    switch (e.outcome) {
+        case Outcome::WhiteWins: return QObject::tr("White won (1-0).");
+        case Outcome::BlackWins: return QObject::tr("Black won (0-1).");
+        case Outcome::Draw: return QObject::tr("Draw (½-½).");
+        case Outcome::Ongoing: break;
+    }
+    return QObject::tr("Game over.");
 }
 
 }  // namespace
@@ -99,8 +118,26 @@ QString endMessage(const GameEnd& e, Color me) {
 MainWindow::MainWindow(Engines engines, std::vector<Lesson> lessons, QWidget* parent)
     : QMainWindow(parent), engines_(std::move(engines)), settings_(AppSettings::load(store_)) {
     setWindowTitle(tr("ChessCpp"));
-    game_ = std::make_unique<GameController>(*engines_.player, *engines_.coach, executor_, clock_source_);
+    IEngine* coach = engines_.coach.get();
+#ifdef CHESSCPP_HAS_GAMES_DB
+    openGamesDatabase();
+    if (caching_coach_) coach = caching_coach_.get();
+#endif
+    game_ = std::make_unique<GameController>(player_, *coach, executor_, clock_source_);
     game_->add_listener(this);
+#ifdef CHESSCPP_HAS_GAMES_DB
+    if (games_db_) {
+        autosaver_ = std::make_unique<GameAutosaver>(*game_, *games_db_);
+        autosaver_->on_saved = [this](storage::GameId) {
+            if (games_panel_) games_panel_->refresh();
+        };
+        autosaver_->on_error = [this](const std::string& e) { status_->setText(tr("Could not save the game: %1").arg(qs(e))); };
+    }
+#endif
+#ifdef CHESSCPP_HAS_ONLINE
+    online_ = std::make_unique<OnlineGameController>(*game_, executor_);
+    online_->add_listener(this);
+#endif
     lesson_ = std::make_unique<LessonController>(std::move(lessons), executor_);
     lesson_->set_listener(this);
 
@@ -141,6 +178,13 @@ MainWindow::MainWindow(Engines engines, std::vector<Lesson> lessons, QWidget* pa
     tabs_->addTab(buildPlayTab(), tr("Play"));
     tabs_->addTab(buildLessonsTab(), tr("Lessons"));
     tabs_->addTab(buildEditorTab(), tr("Position editor"));
+#ifdef CHESSCPP_HAS_GAMES_DB
+    if (games_db_) {
+        games_panel_ = new GamesPanel(*games_db_, QDir::toNativeSeparators(games_path_));
+        connect(games_panel_, &GamesPanel::openRequested, this, &MainWindow::openStoredGame);
+        tabs_->addTab(games_panel_, tr("Games"));
+    }
+#endif
     tabs_->setMinimumWidth(400);
 
     auto* splitter = new QSplitter;
@@ -182,11 +226,23 @@ MainWindow::MainWindow(Engines engines, std::vector<Lesson> lessons, QWidget* pa
 
 MainWindow::~MainWindow() {
     if (!scripted_) store_.qsettings().setValue("window/geometry", saveGeometry());
+#ifdef CHESSCPP_HAS_ONLINE
+    // The dialog listens to the online controller; the controller listens to
+    // the GameController and owns the net thread (joined here).
+    delete online_dialog_;
+    online_dialog_ = nullptr;
+    online_.reset();
+#endif
+#ifdef CHESSCPP_HAS_GAMES_DB
+    autosaver_.reset();
+#endif
     // Stop the engines (joining their threads) first: after this no engine
     // thread can call into the controllers, so they can go safely.
+    player_.set_target(nullptr);
     engines_.player.reset();
     engines_.coach.reset();
     engines_.analyst.reset();
+    own_.reset();
     game_.reset();
     lesson_.reset();
 }
@@ -194,6 +250,9 @@ MainWindow::~MainWindow() {
 void MainWindow::buildMenus() {
     QMenu* gameMenu = menuBar()->addMenu(tr("&Game"));
     gameMenu->addAction(tr("&New game"), QKeySequence::New, this, &MainWindow::newGame);
+#ifdef CHESSCPP_HAS_ONLINE
+    gameMenu->addAction(tr("Play &online…"), QKeySequence(Qt::CTRL | Qt::Key_O), this, &MainWindow::openOnline);
+#endif
     act_undo_ = gameMenu->addAction(tr("&Take back"), QKeySequence::Undo, this, [this] { game_->undo(); });
     act_redo_ = gameMenu->addAction(tr("&Redo"), QKeySequence::Redo, this, [this] { game_->redo(); });
     act_hint_ = gameMenu->addAction(tr("&Hint"), QKeySequence(Qt::Key_H), this, [this] {
@@ -202,9 +261,7 @@ void MainWindow::buildMenus() {
     });
     gameMenu->addSeparator();
     act_draw_ = gameMenu->addAction(tr("Offer &draw"), this, [this] { game_->offer_draw(); });
-    act_resign_ = gameMenu->addAction(tr("Re&sign"), this, [this] {
-        if (QMessageBox::question(this, tr("Resign"), tr("Resign this game?")) == QMessageBox::Yes) game_->resign();
-    });
+    act_resign_ = gameMenu->addAction(tr("Re&sign"), this, &MainWindow::resignGame);
     act_pause_ = gameMenu->addAction(tr("&Pause"), QKeySequence(Qt::Key_P), this, &MainWindow::togglePause);
     gameMenu->addSeparator();
     gameMenu->addAction(tr("&Flip board"), QKeySequence(Qt::Key_F), this, [this] {
@@ -238,6 +295,31 @@ void MainWindow::buildMenus() {
         saveSettings();
         QMessageBox::information(this, tr("Engine"), tr("ChessCpp will use this engine the next time it starts."));
     });
+    engine->addSeparator();
+    // Our own engine (track 9): threads (Lazy SMP) and evaluation (NNUE, track 10).
+    QMenu* threads = engine->addMenu(tr("ChessCpp engine: &threads"));
+    auto* threadGroup = new QActionGroup(this);
+    for (int n : {1, 2, 4, 8}) {
+        QAction* a = threads->addAction(QString::number(n));
+        a->setCheckable(true);
+        a->setChecked(n == settings_.own_threads);
+        threadGroup->addAction(a);
+        thread_actions_.push_back(a);
+        connect(a, &QAction::triggered, this, [this, n] {
+            settings_.own_threads = n;
+            saveSettings();
+            refreshOpponentInfo();
+        });
+    }
+    act_nnue_ = engine->addAction(tr("ChessCpp engine: &NNUE evaluation"));
+    act_nnue_->setCheckable(true);
+    act_nnue_->setChecked(settings_.own_nnue);
+    act_nnue_->setToolTip(tr("Off: the hand-written PeSTO evaluation"));
+    connect(act_nnue_, &QAction::toggled, this, [this](bool on) {
+        settings_.own_nnue = on;
+        saveSettings();
+        refreshOpponentInfo();
+    });
 }
 
 QWidget* MainWindow::buildPlayTab() {
@@ -245,6 +327,31 @@ QWidget* MainWindow::buildPlayTab() {
     auto* layout = new QVBoxLayout(tab);
 
     auto* form = new QFormLayout;
+    opponent_ = new QComboBox;
+    opponent_->addItem(tr("Stockfish"), QStringLiteral("stockfish"));
+    opponent_->addItem(tr("ChessCpp engine (ours)"), QStringLiteral("own"));
+    if (!engines_.player) {  // no Stockfish: our engine only
+        opponent_->setItemData(0, 0, Qt::UserRole - 1);  // disables the item
+        opponent_->setItemText(0, tr("Stockfish (not found)"));
+        settings_.opponent = "own";
+    }
+    opponent_->setCurrentIndex(settings_.opponent == "own" ? 1 : 0);
+    opponent_->setToolTip(tr("Takes effect with the next game"));
+    connect(opponent_, &QComboBox::currentIndexChanged, this, [this](int i) {
+        settings_.opponent = opponent_->itemData(i).toString().toStdString();
+        saveSettings();
+        refreshOpponentInfo();
+    });
+    auto* opponentRow = new QHBoxLayout;
+    opponentRow->addWidget(opponent_, 1);
+#ifdef CHESSCPP_HAS_ONLINE
+    auto* online = new QPushButton(tr("Play online…"));
+    connect(online, &QPushButton::clicked, this, &MainWindow::openOnline);
+    opponentRow->addWidget(online);
+#endif
+    opponent_info_ = new QLabel;
+    opponent_info_->setStyleSheet("color: gray");
+    opponent_info_->setWordWrap(true);
     level_ = new QComboBox;
     for (const auto& l : levels()) level_->addItem(qs(l.name));
     level_->setCurrentIndex(settings_.level);
@@ -269,7 +376,9 @@ QWidget* MainWindow::buildPlayTab() {
         saveSettings();
         applySettings();
     });
-    form->addRow(tr("Opponent:"), level_);
+    form->addRow(tr("Play against:"), opponentRow);
+    form->addRow(QString(), opponent_info_);
+    form->addRow(tr("Level:"), level_);
     form->addRow(tr("You play:"), color_);
     form->addRow(tr("Clock:"), time_control_);
     layout->addLayout(form);
@@ -302,9 +411,7 @@ QWidget* MainWindow::buildPlayTab() {
     connect(hint_, &QPushButton::clicked, this, [this] { game_->hint(); });
     connect(pause_, &QPushButton::clicked, this, &MainWindow::togglePause);
     connect(draw_, &QPushButton::clicked, this, [this] { game_->offer_draw(); });
-    connect(resign_, &QPushButton::clicked, this, [this] {
-        if (QMessageBox::question(this, tr("Resign"), tr("Resign this game?")) == QMessageBox::Yes) game_->resign();
-    });
+    connect(resign_, &QPushButton::clicked, this, &MainWindow::resignGame);
     connect(flip, &QPushButton::clicked, this, [this] {
         flipped_ = !flipped_;
         refreshBoard();
@@ -547,7 +654,7 @@ QWidget* MainWindow::buildEditorTab() {
     auto* playRow = new QHBoxLayout;
     editor_me_ = new QComboBox;
     editor_me_->addItems({tr("I play White"), tr("I play Black")});
-    editor_play_ = new QPushButton(tr("Play from here vs Stockfish"));
+    editor_play_ = new QPushButton(tr("Play from here"));
     playRow->addWidget(editor_me_);
     playRow->addWidget(editor_play_, 1);
     layout->addLayout(playRow);
@@ -586,7 +693,9 @@ void MainWindow::applySettings() {
     GameSettings gs = game_->settings();
     gs.level = settings_.level;
     gs.time_control = time_control_options()[static_cast<std::size_t>(settings_.time_control)].tc;
+    if (!online_game_) gs.min_engine_delay = GameSettings{}.min_engine_delay;  // online play sets 0
     game_->set_settings(gs);
+    refreshOpponentInfo();
     board_->setTheme(ui::boardTheme(qs(settings_.theme)));
     for (QAction* a : theme_actions_) a->setChecked(a->text() == qs(settings_.theme));
 }
@@ -606,6 +715,18 @@ void MainWindow::newGame() {
 }
 
 void MainWindow::startGame(const Position& start, Color me) {
+    if (!leaveOnlineGame()) return;
+    online_game_ = false;
+    applySettings();
+    player_.set_target(localOpponent());
+    if (own_ && player_.target() == own_.get()) own_->new_game();
+    refreshOpponentInfo();
+#ifdef CHESSCPP_HAS_GAMES_DB
+    if (autosaver_) {
+        const std::string them = opponentName().toStdString();
+        autosaver_->set_players(me == Color::White ? "You" : them, me == Color::White ? them : "You", "Casual game");
+    }
+#endif
     view_ = -1;
     hints_.clear();
     flipped_ = me == Color::Black;
@@ -620,6 +741,82 @@ void MainWindow::startGame(const Position& start, Color me) {
 void MainWindow::onBoardMove(Move m) {
     if (mode() == Mode::Lessons) return onLessonMove(m);
     if (mode() == Mode::Play && view_ < 0) game_->play(m);
+}
+
+void MainWindow::resignGame() {
+    if (!scripted_ && QMessageBox::question(this, tr("Resign"), tr("Resign this game?")) != QMessageBox::Yes) return;
+#ifdef CHESSCPP_HAS_ONLINE
+    if (online_game_ && online_->in_game()) {
+        online_->resign();
+        return;
+    }
+#endif
+    game_->resign();
+}
+
+bool MainWindow::leaveOnlineGame() {
+#ifdef CHESSCPP_HAS_ONLINE
+    if (online_ && online_->in_game()) {
+        if (scripted_ || QMessageBox::question(this, tr("Online game"), tr("Leave the online game? This resigns it.")) != QMessageBox::Yes)
+            return false;
+        online_->resign();
+    }
+#endif
+    return true;
+}
+
+IEngine* MainWindow::localOpponent() {
+    if (settings_.opponent != "own" && engines_.player) return engines_.player.get();
+    const std::pair<int, bool> config{settings_.own_threads, settings_.own_nnue};
+    if (!own_ || own_config_ != config) {
+        search::EvalSetup eval = search::make_evaluator({.use_nnue = settings_.own_nnue});
+        search::Options options;
+        options.threads = settings_.own_threads;
+        if (own_ && player_.target() == own_.get()) player_.set_target(nullptr);  // cancels its pending search
+        own_ = std::make_unique<OwnEngine>(options, std::move(eval.evaluator));
+        own_config_ = config;
+        own_description_ = eval.description;
+    }
+    return own_.get();
+}
+
+QString MainWindow::opponentName() const {
+#ifdef CHESSCPP_HAS_ONLINE
+    if (online_game_ && online_) return qs(online_->opponent_name());
+#endif
+    if (own_ && player_.target() == own_.get()) return tr("ChessCpp engine");
+    return tr("Stockfish");
+}
+
+void MainWindow::refreshOpponentInfo() {
+    if (!opponent_info_) return;
+    QString text;
+    if (settings_.opponent == "own" || !engines_.player) {
+        const QString eval = settings_.own_nnue ? tr("NNUE") : tr("PeSTO");
+        text = tr("Our engine (track 9): %1 evaluation, %2 thread(s).").arg(eval).arg(settings_.own_threads);
+        if (own_ && own_config_ == std::pair{settings_.own_threads, settings_.own_nnue})
+            text += " " + tr("Loaded: %1.").arg(qs(own_description_));
+        else
+            text += " " + tr("From the next game.");
+    } else {
+        text = tr("Stockfish, held back to the level below.");
+    }
+    if (!engines_.player) text += " " + tr("Stockfish was not found: the coach is our engine too.");
+    opponent_info_->setText(text);
+}
+
+void MainWindow::setOpponent(const QString& opponent) {
+#ifdef CHESSCPP_HAS_ONLINE
+    if (opponent == "online") {
+        openOnline();
+        return;
+    }
+#endif
+    const int i = opponent_->findData(opponent);
+    if (i < 0) return;
+    opponent_->setCurrentIndex(i);  // settings_ via the signal
+    settings_.opponent = opponent.toStdString();
+    newGame();
 }
 
 void MainWindow::togglePause() {
@@ -684,6 +881,7 @@ void MainWindow::analysis_ready(const std::string& fen) {
 }
 
 void MainWindow::feedback_ready(std::size_t ply) {
+    if (online_game_ && game_->state() != GameState::GameOver) return;  // no coaching during an online game
     move_model_->setNotes(game_->notes());
     if (ply + 2 >= game_->notes().size()) showFeedback(ply);  // the player's latest move
 }
@@ -715,8 +913,8 @@ void MainWindow::hint_ready(const Hint& h) {
 }
 
 void MainWindow::draw_answered(bool accepted) {
-    setCoach(accepted ? tr("Stockfish <b>accepts</b> your draw offer.")
-                      : tr("Stockfish <b>declines</b> the draw: it thinks it is better. Play on!"));
+    setCoach(accepted ? tr("%1 <b>accepts</b> your draw offer.").arg(opponentName())
+                      : tr("%1 <b>declines</b> the draw: it thinks it is better. Play on!").arg(opponentName()));
 }
 
 void MainWindow::engine_error(const std::string& what) {
@@ -743,7 +941,7 @@ void MainWindow::rankMoves() {
         return;
     }
     rank_fen_ = fen;
-    rank_info_->setText(tr("Stockfish is checking all %1 moves…").arg(legal.size()));
+    rank_info_->setText(tr("%1 is checking all %2 moves…").arg(engines_.coach_name).arg(legal.size()));
     const int n = static_cast<int>(legal.size());
     const auto time = std::chrono::milliseconds(std::min(4000, 1200 + 60 * n));
     // Engine thread: only post. UI thread: check the request is still current, then fill the widget.
@@ -1008,7 +1206,8 @@ void MainWindow::refreshBoard() {
 }
 
 void MainWindow::refreshEval() {
-    if (mode() == Mode::Editor) {
+    // No engine help during an online game.
+    if (mode() == Mode::Editor || (online_game_ && game_->state() != GameState::GameOver)) {
         eval_bar_->setScore(std::nullopt);
         return;
     }
@@ -1029,12 +1228,14 @@ void MainWindow::refreshEval() {
 void MainWindow::refreshControls() {
     const bool play = mode() == Mode::Play;
     const bool live = game_->started() && game_->state() != GameState::GameOver;
-    take_back_->setEnabled(play && game_->can_undo());
-    redo_->setEnabled(play && game_->can_redo() && game_->state() != GameState::GameOver);
-    hint_->setEnabled(play && game_->my_turn() && view_ < 0);
-    draw_->setEnabled(play && game_->my_turn());
+    const bool local = !online_game_;  // online: no take-backs, hints, draw offers to an engine, or pauses
+    take_back_->setEnabled(play && local && game_->can_undo());
+    redo_->setEnabled(play && local && game_->can_redo() && game_->state() != GameState::GameOver);
+    hint_->setEnabled(play && local && game_->my_turn() && view_ < 0);
+    draw_->setEnabled(play && local && game_->my_turn());
     resign_->setEnabled(play && live);
-    pause_->setEnabled(play && live);
+    pause_->setEnabled(play && local && live);
+    act_hint_->setEnabled(hint_->isEnabled() || mode() == Mode::Lessons);
     pause_->setText(game_->paused() ? tr("Resume") : tr("Pause"));
     act_undo_->setEnabled(take_back_->isEnabled());
     act_redo_->setEnabled(redo_->isEnabled());
@@ -1071,9 +1272,14 @@ void MainWindow::refreshStatus() {
                                                     : tr("Press New game to start.");
                 break;
             case GameState::PlayerToMove: text = check ? tr("Check! Your move.") : tr("Your move."); break;
-            case GameState::EngineThinking: text = tr("Stockfish is thinking…"); break;
+            case GameState::EngineThinking:
+                text = online_game_ ? tr("Waiting for %1's move…").arg(opponentName()) : tr("%1 is thinking…").arg(opponentName());
+                break;
             case GameState::CoachAnalysing: text = tr("The coach is looking at the position…"); break;
-            case GameState::GameOver: text = endMessage(game_->end(), game_->me()); break;
+            case GameState::GameOver:
+                text = endMessage(game_->end(), game_->me(), opponentName());
+                if (game_->reviewing()) text = tr("Saved game: %1 Replay it with the arrows.").arg(text);
+                break;
         }
     }
     status_->setText(text);
@@ -1109,6 +1315,112 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 // ============================================================================
+// The game database (track 12): Games tab, autosave, the coach's cache
+// ============================================================================
+
+#ifdef CHESSCPP_HAS_GAMES_DB
+void MainWindow::openGamesDatabase() {
+    // CHESSCPP_GAMES_DB: another file (tests, screenshots); else the app's data folder.
+    games_path_ = qEnvironmentVariable("CHESSCPP_GAMES_DB");
+    if (games_path_.isEmpty()) {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (dir.isEmpty() || !QDir().mkpath(dir)) return;
+        games_path_ = QDir(dir).filePath("games.db");
+    }
+    auto games = GamesController::open(games_path_.toStdString());
+    if (!games) {
+        qWarning("ChessCpp: no game database (%s): %s", qPrintable(games_path_), games.error().c_str());
+        return;  // the app works without it: no Games tab, nothing saved
+    }
+    games_db_ = std::move(*games);
+    // The coach's analyses, cached in the same file through a second
+    // connection (engine threads write to it; SQLite's WAL allows that).
+    auto repo = storage::SqliteRepository::open(games_path_.toStdString());
+    if (!repo) return;
+    cache_repo_ = std::move(*repo);
+    cache_ = std::make_unique<storage::AnalysisCache>(*cache_repo_, 4096);
+    caching_coach_ = std::make_unique<CachingEngine>(*engines_.coach, *cache_);
+}
+
+void MainWindow::openStoredGame(qint64 id) {
+    if (!leaveOnlineGame()) return;
+    auto loaded = games_db_->load(id);
+    if (!loaded) {
+        QMessageBox::warning(this, tr("Games"), qs(loaded.error()));
+        return;
+    }
+    online_game_ = false;
+    // Replay as White unless "You" played Black.
+    const Color me = loaded->record.black == "You" ? Color::Black : Color::White;
+    const Position& start = loaded->game.start_position();
+    view_ = -1;
+    hints_.clear();
+    flipped_ = me == Color::Black;
+    clearRanking();
+    shown_plies_ = loaded->game.moves().size();  // nothing to animate
+    move_model_->setStart(start.fullmove_number(), start.side_to_move() == Color::Black);
+    setCoach(tr("<span style='color:gray'>%1 vs %2, %3. Step through it with the arrows; the coach grades every move.</span>")
+                 .arg(qs(loaded->record.white), qs(loaded->record.black), qs(loaded->record.result)));
+    tabs_->setCurrentIndex(0);
+    game_->review(loaded->game, me, loaded->end);
+    goTo(0);
+}
+#endif
+
+// ============================================================================
+// Online play (track 8)
+// ============================================================================
+
+#ifdef CHESSCPP_HAS_ONLINE
+void MainWindow::openOnline() {
+    if (!online_dialog_) {
+        online_dialog_ = new OnlineDialog(*online_, settings_, this);
+        connect(online_dialog_, &OnlineDialog::settingsChanged, this, &MainWindow::saveSettings);
+    }
+    online_dialog_->show();
+    online_dialog_->raise();
+    online_dialog_->activateWindow();
+}
+
+void MainWindow::online_state_changed(OnlineState) {
+    refreshControls();
+    refreshStatus();
+}
+
+void MainWindow::online_game_starting() {
+    // The GameController gets the game right after this: point its opponent
+    // at the server, and reset the view as startGame() does.
+    online_game_ = true;
+    player_.set_target(&online_->opponent());
+    const Color me = online_->color();
+#ifdef CHESSCPP_HAS_GAMES_DB
+    if (autosaver_) {
+        const std::string them = online_->opponent_name();
+        autosaver_->set_players(me == Color::White ? online_->user() : them, me == Color::White ? them : online_->user(),
+                                "Online game");
+    }
+#endif
+    view_ = -1;
+    hints_.clear();
+    flipped_ = me == Color::Black;
+    clearRanking();
+    shown_plies_ = 0;
+    move_model_->setStart(1, false);
+    setCoach(tr("Online game against <b>%1</b>. The coach and the evaluation bar are off until it ends.")
+                 .arg(qs(online_->opponent_name())));
+    if (tabs_->currentIndex() != 0) tabs_->setCurrentIndex(0);
+    if (online_dialog_ && !scripted_) online_dialog_->hide();
+}
+
+void MainWindow::online_game_over(const std::string& result, const std::string& reason) {
+    setCoach(tr("Online game over: <b>%1</b>%2. The coach is back: step through the game to see its grades.")
+                 .arg(qs(result), reason.empty() ? QString() : QStringLiteral(" (%1)").arg(qs(reason))));
+    refreshBoard();
+    refreshStatus();
+}
+#endif
+
+// ============================================================================
 // Smoke-test script
 // ============================================================================
 
@@ -1118,20 +1430,55 @@ void MainWindow::runScript(Script script) {
         settings_.theme = script.theme.toStdString();
         applySettings();
     }
+    if (script.opponent == "own" || script.opponent == "stockfish") setOpponent(script.opponent);
     if (script.clock >= 0 && script.clock < static_cast<int>(time_control_options().size())) {
         time_control_->setCurrentIndex(script.clock);  // applySettings() via the signal (not saved: scripted_)
         newGame();
     }
+    bool wait_online = false;  // moves go into the online game: wait for it
+#ifdef CHESSCPP_HAS_ONLINE
+    if (script.opponent == "online" || !script.online_server.isEmpty()) {
+        openOnline();
+        if (!script.online_server.isEmpty()) {
+            const QStringList hp = script.online_server.split(QLatin1Char(':'));
+            online_dialog_->connectAs(hp.value(0), hp.value(1, "7878"), script.online_user,
+                                      script.online_password.isEmpty() ? "password-" + script.online_user : script.online_password, true);
+            wait_online = !script.online_challenge.isEmpty();
+        }
+    }
+#endif
     auto* timer = new QTimer(this);
     auto finish_at = std::make_shared<std::optional<std::chrono::steady_clock::time_point>>();
+    const auto give_up_at = std::chrono::steady_clock::now() + 90s;  // never hang a smoke test
     connect(timer, &QTimer::timeout, this, [=, this]() mutable {
-        if (!script.moves.isEmpty()) {
+        const bool late = std::chrono::steady_clock::now() > give_up_at;
+#ifdef CHESSCPP_HAS_ONLINE
+        if (wait_online && !late) {
+            if (online_->state() == OnlineState::LoggedIn && !script.online_challenge.isEmpty()) {
+                online_dialog_->challenge(script.online_challenge == "*" ? QString() : script.online_challenge);
+                script.online_challenge.clear();
+            }
+            if (!online_->in_game()) return;
+            wait_online = false;
+        }
+#endif
+        if (!script.moves.isEmpty() && !late) {
             if (!game_->my_turn()) return;
             const auto m = parse_uci(game_->game().position(), script.moves.takeFirst().toStdString());
             if (m) game_->play(*m);
             return;
         }
-        if (game_->state() == GameState::EngineThinking) return;
+        if (game_->state() == GameState::EngineThinking && !late && !online_game_) return;
+        if (script.resign) {
+            if (online_game_) {
+#ifdef CHESSCPP_HAS_ONLINE
+                online_->resign();
+#endif
+            } else {
+                game_->resign();  // GameOver: the autosaver stores it
+            }
+            script.resign = false;
+        }
         if (script.rank) {
             rankMoves();
             script.rank = false;
@@ -1141,10 +1488,29 @@ void MainWindow::runScript(Script script) {
             if (script.lesson >= 0) startLesson(script.lesson);
             script.tab = -1;
         }
+#ifdef CHESSCPP_HAS_GAMES_DB
+        if (script.open_game && games_db_) {
+            if (auto list = games_db_->list(1); list && !list->empty()) openStoredGame(static_cast<qint64>(list->front().id));
+            script.open_game = false;
+        }
+#endif
         if (!*finish_at) *finish_at = std::chrono::steady_clock::now() + 5s;  // let the coach catch up
         if (std::chrono::steady_clock::now() < **finish_at) return;
         timer->stop();
-        grab().save(script.screenshot);
+        QPixmap shot = grab();
+#ifdef CHESSCPP_HAS_ONLINE
+        // The dialog is its own window: draw it over the picture, centred.
+        if (online_dialog_ && online_dialog_->isVisible()) {
+            const QPixmap dialog = online_dialog_->grab();
+            QPainter painter(&shot);
+            const QPoint at((shot.width() - dialog.width()) / 2, (shot.height() - dialog.height()) / 2);
+            painter.fillRect(QRect(at + QPoint(4, 4), dialog.size()), QColor(0, 0, 0, 60));  // a shadow
+            painter.drawPixmap(at, dialog);
+            painter.setPen(QColor(90, 90, 90));
+            painter.drawRect(QRect(at, dialog.size()).adjusted(0, 0, -1, -1));
+        }
+#endif
+        shot.save(script.screenshot);
         QApplication::quit();
     });
     timer->start(300);

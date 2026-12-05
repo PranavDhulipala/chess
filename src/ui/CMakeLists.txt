@@ -14,7 +14,22 @@ qt_add_library(chess_ui STATIC
     qt_settings_store.hpp
     style.hpp
 )
-target_link_libraries(chess_ui PUBLIC chess_app Qt6::Widgets)
+target_link_libraries(chess_ui PUBLIC chess_app chess_own_engine Qt6::Widgets)
+# Optional parts: each only if its library was built (graceful degradation).
+if(TARGET chess_app_games)  # SQLite: the Games tab, autosave, the coach's analysis cache
+    target_sources(chess_ui PRIVATE games_panel.cpp games_panel.hpp)
+    target_link_libraries(chess_ui PUBLIC chess_app_games)
+    target_compile_definitions(chess_ui PUBLIC CHESSCPP_HAS_GAMES_DB=1)
+else()
+    message(STATUS "chess_app_games not built: the app has no Games tab")
+endif()
+if(TARGET chess_app_online)  # chess_net: Play online
+    target_sources(chess_ui PRIVATE online_dialog.cpp online_dialog.hpp)
+    target_link_libraries(chess_ui PUBLIC chess_app_online)
+    target_compile_definitions(chess_ui PUBLIC CHESSCPP_HAS_ONLINE=1)
+else()
+    message(STATUS "chess_app_online not built: the app has no online play")
+endif()
 
 qt_add_executable(chesscpp
     main.cpp
