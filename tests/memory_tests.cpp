@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <memory_resource>
 #include <new>
 #include <random>
@@ -33,6 +34,11 @@
 namespace {
 std::atomic<std::size_t> g_allocations{0};
 }
+
+// GCC warns that free() doesn't match new, not seeing that our new uses malloc.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
 
 void* operator new(std::size_t size) {
     g_allocations.fetch_add(1, std::memory_order_relaxed);
@@ -83,8 +89,13 @@ void random_games(int games, int plies, Check check) {
 // Allocation-free move generation
 // ---------------------------------------------------------------------------
 
+// The optimizer may remove a new/delete pair whose result is never used (GCC
+// does), so the pointer escapes into a global the compiler can't see through.
+std::unique_ptr<int> g_sink;
+
 TEST(Allocations, CounterWorks) {
-    EXPECT_GE(allocations_during([] { auto p = std::make_unique<int>(1); }), 1u);
+    EXPECT_GE(allocations_during([] { g_sink = std::make_unique<int>(1); }), 1u);
+    g_sink.reset();
     EXPECT_EQ(allocations_during([] { int x = 1; (void)x; }), 0u);
 }
 
