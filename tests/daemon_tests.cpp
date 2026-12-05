@@ -558,6 +558,18 @@ TEST(Proc, RaisesTheFileLimitToTheHardLimit) {
 // ---------------------------------------------------------------------------
 // The server, in-process, edge- and level-triggered
 
+namespace {
+// Server::run() on a test thread: an exception there must fail the test, not
+// std::terminate the whole program.
+void run_reporting_errors(Server& server) {
+    try {
+        server.run();
+    } catch (const std::exception& e) {
+        ADD_FAILURE() << "Server::run threw: " << e.what();
+    }
+}
+}  // namespace
+
 class ServerTest : public ::testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
@@ -569,10 +581,11 @@ protected:
         config.edge_triggered = GetParam();
         config.max_line = 1024;
         config.max_pipelined = 4;
-        server_ = std::make_unique<Server>(std::move(config), *engine_, host_);
-        thread_ = std::jthread([this] { server_->run(); });
+        ASSERT_NO_THROW(server_ = std::make_unique<Server>(std::move(config), *engine_, host_));
+        thread_ = std::jthread([this] { run_reporting_errors(*server_); });
     }
     void TearDown() override {
+        if (!server_) return;
         server_->request_shutdown();
         thread_.join();
     }
@@ -708,7 +721,7 @@ TEST(Server, ShutdownWaitsForAnalysesInFlight) {
     TempDir dir;
     PluginHost host;
     Server server({.socket_path = dir / "s.sock"}, engine, host);
-    std::jthread loop([&] { server.run(); });
+    std::jthread loop([&] { run_reporting_errors(server); });
 
     Conn busy(dir / "s.sock"), idle(dir / "s.sock");
     busy.send("analyze " + Start + "\n");
