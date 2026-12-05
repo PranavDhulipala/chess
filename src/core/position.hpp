@@ -16,6 +16,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/export.hpp"
 #include "core/movelist.hpp"
 #include "core/types.hpp"
 
@@ -35,7 +36,7 @@ struct UndoInfo {
     std::uint64_t key = 0;
 };
 
-class Position {
+class CHESS_CORE_API Position {
 public:
     Position() = default;  // empty board, White to move
 
@@ -106,9 +107,9 @@ private:
     int fullmove_number_ = 1;  // starts at 1, increases after Black moves
 };
 
-extern template void Position::generate<GenType::All>(MoveList&) const;
-extern template void Position::generate<GenType::Captures>(MoveList&) const;
-extern template void Position::generate<GenType::Quiets>(MoveList&) const;
+extern template CHESS_CORE_TEMPLATE_IMPORT void Position::generate<GenType::All>(MoveList&) const;
+extern template CHESS_CORE_TEMPLATE_IMPORT void Position::generate<GenType::Captures>(MoveList&) const;
+extern template CHESS_CORE_TEMPLATE_IMPORT void Position::generate<GenType::Quiets>(MoveList&) const;
 
 // Hashing positions for unordered containers: the Zobrist key is already a
 // good hash, so std::hash<Position> just returns it.

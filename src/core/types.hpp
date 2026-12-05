@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "core/export.hpp"
+
 namespace chess {
 
 enum class Color : std::uint8_t { White, Black };
@@ -25,10 +27,10 @@ struct Piece {
 inline constexpr Piece NoPiece{};
 
 // 'P','N','B','R','Q','K' for white, lowercase for black, '.' for empty.
-char to_char(Piece p);
-std::optional<Piece> piece_from_char(char c);
+CHESS_CORE_API char to_char(Piece p);
+CHESS_CORE_API std::optional<Piece> piece_from_char(char c);
 // Uppercase letter used in algebraic notation: 'N','B','R','Q','K' ('P' for pawns).
-char piece_letter(PieceType t);
+CHESS_CORE_API char piece_letter(PieceType t);
 
 // ---------------------------------------------------------------------------
 // Squares are numbered 0..63:  a1 = 0, b1 = 1, ..., h1 = 7, a2 = 8, ..., h8 = 63
@@ -42,8 +44,8 @@ constexpr int rank_of(Square s) { return s >> 3; }
 constexpr Square make_square(int file, int rank) { return rank * 8 + file; }
 constexpr bool on_board(int file, int rank) { return file >= 0 && file < 8 && rank >= 0 && rank < 8; }
 
-std::string square_name(Square s);                      // 12 -> "e2"
-std::optional<Square> parse_square(std::string_view s);  // "e2" -> 12
+CHESS_CORE_API std::string square_name(Square s);                      // 12 -> "e2"
+CHESS_CORE_API std::optional<Square> parse_square(std::string_view s);  // "e2" -> 12
 
 // Castling rights are stored as bit flags.
 enum CastlingRights : std::uint8_t {

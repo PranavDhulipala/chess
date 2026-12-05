@@ -25,6 +25,7 @@
 #include <variant>
 #include <vector>
 
+#include "core/export.hpp"
 #include "core/game.hpp"
 #include "core/position.hpp"
 
@@ -44,7 +45,7 @@ struct PgnMove {
     bool operator==(const PgnMove&) const = default;
 };
 
-struct PgnGame {
+struct CHESS_CORE_API PgnGame {
     std::vector<PgnTag> tags;  // in file order
     Position start = Position::start();
     std::string intro_comment;  // a comment before the first move
@@ -64,20 +65,20 @@ struct PgnError {
     std::string message;
     bool operator==(const PgnError&) const = default;
 };
-std::string to_string(const PgnError& e);  // "line 3: illegal move 'Ke9'"
+CHESS_CORE_API std::string to_string(const PgnError& e);  // "line 3: illegal move 'Ke9'"
 
 // Reads the first game in `text`.
-std::expected<PgnGame, PgnError> read_pgn(std::string_view text);
+CHESS_CORE_API std::expected<PgnGame, PgnError> read_pgn(std::string_view text);
 // Reads every game in `text`.
-std::expected<std::vector<PgnGame>, PgnError> read_pgn_games(std::string_view text);
+CHESS_CORE_API std::expected<std::vector<PgnGame>, PgnError> read_pgn_games(std::string_view text);
 
 // Writes a game in export format: the seven standard tags first, movetext
 // wrapped at 80 columns, then the result.
-std::string write_pgn(const PgnGame& game);
+CHESS_CORE_API std::string write_pgn(const PgnGame& game);
 
 // Converting between a playable Game and a PgnGame.
-PgnGame to_pgn(const Game& game, std::vector<PgnTag> tags = {});
-Game to_game(const PgnGame& game);
+CHESS_CORE_API PgnGame to_pgn(const Game& game, std::vector<PgnTag> tags = {});
+CHESS_CORE_API Game to_game(const PgnGame& game);
 
 // ---------------------------------------------------------------------------
 // The tokenizer, public so it can be tested on its own.
@@ -112,7 +113,7 @@ struct Lexeme {
 
 // Splits `text` into tokens. Move numbers ("12." "12...") are dropped. The
 // string_views in the result point into `text`: keep it alive while you use them.
-std::expected<std::vector<Lexeme>, PgnError> tokenize(std::string_view text);
+CHESS_CORE_API std::expected<std::vector<Lexeme>, PgnError> tokenize(std::string_view text);
 
 }  // namespace pgn
 }  // namespace chess

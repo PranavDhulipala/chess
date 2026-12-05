@@ -1,5 +1,6 @@
 #include "core/perft.hpp"
 
+#include "core/check.hpp"
 #include "core/movelist.hpp"
 
 namespace chess {
@@ -35,6 +36,7 @@ std::uint64_t perft(const Position& pos, int depth) {
 }
 
 std::vector<std::pair<Move, std::uint64_t>> perft_divide(const Position& pos, int depth) {
+    CHESS_CHECK(depth >= 1, "perft_divide needs depth >= 1");  // track 3: a precondition that stays on
     std::vector<std::pair<Move, std::uint64_t>> result;
     for (const Move& m : pos.legal_moves()) result.emplace_back(m, perft(pos.after(m), depth - 1));
     return result;

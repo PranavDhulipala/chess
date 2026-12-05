@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/export.hpp"
 #include "core/position.hpp"
 
 namespace chess {
@@ -20,9 +21,9 @@ struct GameResult {
     EndReason reason = EndReason::None;
     bool operator==(const GameResult&) const = default;
 };
-std::string to_string(const GameResult& r);  // e.g. "1-0 (checkmate)"
+CHESS_CORE_API std::string to_string(const GameResult& r);  // e.g. "1-0 (checkmate)"
 
-class Game {
+class CHESS_CORE_API Game {
 public:
     explicit Game(Position start = Position::start());
 

@@ -1,17 +1,53 @@
-# Track 11: fuzz targets (see cmake/fuzzing.cmake for the two ways they build).
-# The daemon protocol target is added from the top-level CMakeLists.txt,
-# after src/daemon (Linux only).
+# Fuzzing (track 3).
+#
+# chess_fuzz_replay  every compiler: replays fuzz/corpus as a CTest test.
+# chess_fuzz         Clang + -DCHESSCPP_FUZZ=ON only: the real libFuzzer
+#                    binary (preset linux-clang-fuzz). Run it by hand:
+#                      mkdir -p /tmp/corpus && build/linux-clang-fuzz/fuzz/chess_fuzz /tmp/corpus fuzz/corpus/*/
+#                    New crashes appear as crash-<hash> files: minimise with
+#                    -minimize_crash=1, fix the bug, and add the file to
+#                    fuzz/corpus/regressions/ so it is replayed forever.
 
+add_executable(chess_fuzz_replay fen_uci_fuzzer.cpp replay_main.cpp)
+target_link_libraries(chess_fuzz_replay PRIVATE chess_engine)
+add_test(NAME fuzz.replay_corpus COMMAND chess_fuzz_replay "${CMAKE_CURRENT_SOURCE_DIR}/corpus")
+set_tests_properties(fuzz.replay_corpus PROPERTIES LABELS "track3;fuzz" TIMEOUT 60)
+
+# Track 11: one target per input format, built either way by
+# chess_fuzz_target (cmake/fuzzing.cmake). The daemon protocol target is
+# added from the top-level CMakeLists.txt, after src/daemon (Linux only).
 chess_fuzz_target(fuzz_fen fuzz/fuzz_fen.cpp fuzz/corpus/fen)
 chess_fuzz_target(fuzz_pgn fuzz/fuzz_pgn.cpp fuzz/corpus/pgn)
 
-# Lab 1: a decoder with a planted oversized-length bug. Built, never run as a
-# test: the point is to find the bug with the fuzzer (docs/labs/track11.md).
+# Track 11 lab: a decoder with a planted oversized-length bug. Built, never
+# run as a test: the point is to find the bug with the fuzzer (docs/labs/track11.md).
 set(_lab ${PROJECT_SOURCE_DIR}/labs/track11)
-if(CHESSCPP_FUZZ)
+if(CHESSCPP_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
     add_executable(lab_fuzz_framed_decoder ${_lab}/fuzz_framed_decoder.cpp ${_lab}/framed_decoder.cpp)
     target_link_options(lab_fuzz_framed_decoder PRIVATE -fsanitize=fuzzer)
 else()
     add_executable(lab_fuzz_framed_decoder ${_lab}/fuzz_framed_decoder.cpp ${_lab}/framed_decoder.cpp replay_main.cpp)
 endif()
 target_link_libraries(lab_fuzz_framed_decoder PRIVATE chess_warnings)
+
+option(CHESSCPP_FUZZ "Build the libFuzzer target chess_fuzz (needs Clang)" OFF)
+if(CHESSCPP_FUZZ)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR MSVC)
+        message(WARNING "CHESSCPP_FUZZ needs Clang with libFuzzer: skipping chess_fuzz")
+        return()
+    endif()
+    add_executable(chess_fuzz fen_uci_fuzzer.cpp)
+    target_link_libraries(chess_fuzz PRIVATE chess_engine)
+    # -fsanitize=fuzzer links libFuzzer's main(); add ASan/UBSan through
+    # CHESSCPP_SANITIZERS so the whole program is instrumented the same way.
+    target_compile_options(chess_fuzz PRIVATE -fsanitize=fuzzer)
+    target_link_options(chess_fuzz PRIVATE -fsanitize=fuzzer)
+
+    # A short smoke run on every CI build: 30 seconds from the seed corpus.
+    # New inputs go to a scratch folder in the build tree, never the sources.
+    add_test(NAME fuzz.smoke
+        COMMAND chess_fuzz -max_total_time=30 -timeout=5 -rss_limit_mb=2048
+                "${CMAKE_CURRENT_BINARY_DIR}/corpus-work" "${CMAKE_CURRENT_SOURCE_DIR}/corpus")
+    set_tests_properties(fuzz.smoke PROPERTIES LABELS "track3;fuzz" TIMEOUT 120)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/corpus-work")
+endif()

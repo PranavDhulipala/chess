@@ -86,6 +86,11 @@ TEST(Task, ExceptionsPropagateToTheAwaiter) {
 TEST(Task, SymmetricTransferDoesNotGrowTheStack) {
     // A million synchronously-completing co_awaits in a loop. Without
     // symmetric transfer each one nests a resume() call and the stack overflows.
+#if defined(__SANITIZE_ADDRESS__)
+    // GCC only turns symmetric transfer into a tail call when optimizing, and
+    // ASan instrumentation prevents that tail call: the stack grows anyway.
+    GTEST_SKIP() << "symmetric transfer needs a tail call, which ASan builds don't make";
+#endif
     EXPECT_EQ(sync_wait(sum_in_a_loop(1'000'000)), 42'000'000LL);
 }
 

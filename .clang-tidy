@@ -1,0 +1,60 @@
+# clang-tidy: static analysis beyond compiler warnings.
+#   cmake --preset linux-clang-tidy && cmake --build --preset linux-clang-tidy
+# or for one file, with a compile_commands.json from any Linux preset:
+#   clang-tidy -p build/linux-gcc src/core/position.cpp
+#
+# Chosen to find real bugs, not to restyle the code. Each disabled check has
+# a reason; remove the line to see what it would report.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-unchecked-optional-access,
+  cert-err58-cpp,
+  clang-analyzer-*,
+  concurrency-*,
+  -concurrency-mt-unsafe,
+  cppcoreguidelines-pro-type-member-init,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-virtual-class-destructor,
+  misc-definitions-in-headers,
+  misc-redundant-expression,
+  misc-unused-using-decls,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-emplace,
+  performance-*,
+  -performance-avoid-endl,
+  -performance-enum-size,
+  -performance-inefficient-vector-operation,
+  readability-container-size-empty,
+  readability-make-member-function-const,
+  readability-redundant-string-cstr,
+  readability-misleading-indentation
+
+# bugprone-easily-swappable-parameters: (Square from, Square to) everywhere; a
+#   strong Square type (track 1) is the real fix.
+# bugprone-narrowing-conversions: duplicates MSVC /W4 and GCC -Wconversion.
+# bugprone-unchecked-optional-access: does not understand ASSERT_TRUE(opt) in tests.
+# performance-avoid-endl: the fuzz replay flushes on purpose.
+# performance-enum-size: a 1-byte enum is a layout decision (track 2), not a lint.
+# performance-inefficient-vector-operation: noise for small loops.
+# concurrency-mt-unsafe: flags std::getenv in tests; we have no concurrent setenv.
+
+# In CI a finding fails the build: new code starts clean and stays clean.
+# Exception: these checks still report (as warnings) on existing code where
+# the pattern is deliberate or not yet fixed; fixing them is a track 3
+# exercise (course/track03.md, "clang-tidy backlog"). Then remove them here.
+WarningsAsErrors: >
+  *,
+  -bugprone-use-after-move,
+  -bugprone-empty-catch,
+  -clang-analyzer-deadcode.DeadStores,
+  -performance-move-const-arg,
+  -performance-unnecessary-value-param
+HeaderFilterRegex: '(src|tests|apps|fuzz)/.*\.hpp$'
+FormatStyle: file
+CheckOptions:
+  - key: performance-unnecessary-value-param.AllowedTypes
+    value: 'SearchRequest;SearchCallback'

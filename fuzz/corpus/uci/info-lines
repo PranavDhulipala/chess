@@ -1,0 +1,6 @@
+info depth 18 seldepth 25 multipv 1 score cp 34 nodes 1234 pv e2e4 e7e5 g1f3
+info depth 30 score mate -3 pv h7h6 d8h4
+info string NNUE evaluation enabled
+info currmove e2e4 currmovenumber 1
+bestmove e2e4 ponder e7e5
+bestmove (none)
