@@ -221,7 +221,13 @@ struct ChessClient::Impl {
             const std::string name = options.tls->server_name.empty() ? options.host : options.tls->server_name;
             prepare_client_tls(*stream->tls(), name, options.tls->verify);
             const auto ec = co_await handshake_with_timeout(*stream, asio::ssl::stream_base::client, options.connect_timeout);
-            if (ec) co_return client_error(ClientErrorKind::Connect, "TLS handshake failed: " + ec.message());
+            if (ec) {
+                auto failed = client_error(ClientErrorKind::Connect, "TLS handshake failed: " + ec.message());
+                // An error from OpenSSL itself (certificate rejected, no shared
+                // cipher) will fail the same way next time; a timeout may not.
+                failed.error().permanent = ec.category() == asio::error::get_ssl_category();
+                co_return failed;
+            }
         } else {
             stream = std::make_unique<Stream>(std::move(*socket));
         }
@@ -280,11 +286,11 @@ struct ChessClient::Impl {
     awaitable<void> run(std::shared_ptr<std::promise<ClientResult<void>>> first) {
         bool initial = true;
         for (;;) {
-            // BEGIN SOLUTION(track8): Connect with retries: up to options.max_connect_attempts calls of connect_once(), sleeping backoff.next() (a steady_timer) between failures; stop early if `stopping`; backoff.reset() after a success.
+            // BEGIN SOLUTION(track8): Connect with retries: up to options.max_connect_attempts calls of connect_once(), sleeping backoff.next() (a steady_timer) between failures; stop early if `stopping` or the error is `permanent`; backoff.reset() after a success.
             ClientResult<void> result = client_error(ClientErrorKind::Connect, "no attempt made");
             for (int attempt = 1;; ++attempt) {
                 result = co_await connect_once();
-                if (result || stopping || attempt >= options.max_connect_attempts) break;
+                if (result || stopping || result.error().permanent || attempt >= options.max_connect_attempts) break;
                 asio::steady_timer pause(io, backoff.next());
                 co_await pause.async_wait(use_tuple);
             }

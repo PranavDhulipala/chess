@@ -163,6 +163,12 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    if ((command == "history" || command == "spectate") && options.tls) {
+        // The CLI's HTTP and WebSocket helpers speak plain TCP only (a browser
+        // or curl can use the TLS port).
+        std::cerr << command << " uses the plain port: drop --tls-ca\n";
+        return 2;
+    }
     if (command == "history") {
         auto r = net::http_get(options.host, options.port, "/api/games?limit=" + (args.size() >= 2 ? args[1] : std::string("20")));
         if (!r) return fail(r.error());

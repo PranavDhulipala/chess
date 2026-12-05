@@ -44,6 +44,7 @@ struct ClientError {
     ClientErrorKind kind = ClientErrorKind::Connect;
     ErrorCode code = ErrorCode::Internal;  // for Server errors
     std::string message;
+    bool permanent = false;  // retrying can't help: e.g. the server's certificate was rejected
 };
 
 template <typename T>

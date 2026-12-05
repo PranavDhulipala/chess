@@ -355,10 +355,12 @@ TEST(NetTls, SelfSignedCertificateIsRejected) {
     ASSERT_FALSE(c);
     EXPECT_EQ(c.error().kind, ClientErrorKind::Connect);
     EXPECT_NE(c.error().message.find("certificate verify failed"), std::string::npos) << c.error().message;
+    EXPECT_TRUE(c.error().permanent) << "retrying a rejected certificate can't help";
     // The server sees the client abort the handshake.
     const auto until = std::chrono::steady_clock::now() + 5s;
     while (ts.server->stats().tls_failures == 0 && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(10ms);
     EXPECT_GE(ts.server->stats().tls_failures, 1u);
+    EXPECT_EQ(ts.server->stats().accepted, 1u) << "one attempt, no retries";
 }
 
 TEST(NetTls, WrongHostNameIsRejected) {
