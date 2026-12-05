@@ -1,0 +1,6 @@
+info score cp
+info score mate
+info depth -1 multipv 99999999999 score cp 1 pv
+bestmove
+
+
