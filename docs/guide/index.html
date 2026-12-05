@@ -87,8 +87,8 @@ footer{font-size:14px;color:var(--muted)}
 </div>
 <div class="facts" aria-label="Course at a glance">
 <div><b>14</b><span>tracks, 0 to 13</span></div>
-<div><b>12</b><span>merged and tested</span></div>
-<div><b>573</b><span>tests pass on Linux (490 Windows)</span></div>
+<div><b>14</b><span>merged and tested</span></div>
+<div><b>824</b><span>tests pass on Linux (726 Windows)</span></div>
 </div>
 </div>
 <figure style="margin:0">
@@ -165,7 +165,7 @@ footer{font-size:14px;color:var(--muted)}
 </header>
 
 <nav class="scroll" aria-label="Sections">
-<a href="#move">One move, end to end</a><a href="#order">Status</a><a href="#review">How to review</a><a href="#tracks">Tracks and resources</a><a href="#course">How to study</a><a href="#run">Build and run</a><a href="#limits">What it can't teach</a>
+<a href="#move">One move, end to end</a><a href="#order">Status</a><a href="#review">How to review</a><a href="#tracks">Tracks and resources</a><a href="#course">How to study</a><a href="#run">Build and run</a><a href="#limits">What it can't teach</a><a href="https://claude.ai/artifact/94Vks7Uvo6farWczsN2m4C">System design ↗</a>
 </nav>
 
 <section class="band" id="move">
@@ -194,9 +194,8 @@ footer{font-size:14px;color:var(--muted)}
 <h2>Status: what is merged</h2>
 <p>Every track was built on its own branch, tested on Windows (MSVC) and Linux (GCC 14), merged into local <code>main</code>, and tested again after the merge. Nothing has been pushed yet.</p>
 <div class="waves">
-<div class="wave"><h3>Merged</h3><ul><li>0 · Rules core</li><li>1 + 2 · Language, memory</li><li>3 · Build, binaries, tests</li><li>4 · Threads</li><li>5 · Coroutines, Asio</li><li>6 · Linux internals</li><li>7 · Qt app architecture</li><li>8 · Networking</li><li>9 · Own engine</li><li>10 · SIMD, CUDA, Python</li><li>11 · Security, release</li><li>12a · Persistence, API</li></ul><span class="st done">573 Linux, 490 Windows tests green</span></div>
-<div class="wave"><h3>Being built</h3><ul><li>12b · Production ops</li><li>Integration: NNUE in the engine, games panel, online play, opponent picker</li><li>13a · Variants, practice goals, handicap, modes (logic)</li></ul><span class="st run"><span class="pulse">●</span> In progress</span></div>
-<div class="wave"><h3>Next</h3><ul><li>13b · Mode picker, side choice, handicap editor, practice screen</li><li>Final check on both platforms</li></ul><span class="st next">After the merges</span></div>
+<div class="wave"><h3>Merged</h3><ul><li>0 · Rules core</li><li>1 + 2 · Language, memory</li><li>3 · Build, binaries, tests</li><li>4 · Threads</li><li>5 · Coroutines, Asio</li><li>6 · Linux internals</li><li>7 · Qt app architecture</li><li>8 · Networking</li><li>9 · Own engine</li><li>10 · SIMD, CUDA, Python</li><li>11 · Security, release</li><li>12 · Persistence, API, production ops</li><li>13 · Variants, practice, handicap, game modes, with their screens</li><li>Integration: NNUE in our engine, Games tab, online play, opponent picker</li></ul><span class="st done">824 Linux, 726 Windows tests green</span></div>
+<div class="wave"><h3>Ideas, not started</h3><ul><li>NNUE retrained on self-play positions</li><li>Track 14: AlphaZero-style network, MCTS, PyTorch training on the GPU</li><li>Nanodegree packaging: syllabus, rubrics, capstone</li></ul><span class="st next">Your call</span></div>
 <div class="wave"><h3>On your Ubuntu GPU machine</h3><ul><li>CUDA backend: first compile and run</li><li>Docker images, Compose</li><li>Live PostgreSQL tests</li><li>clang-19 presets, perf, rr</li></ul><span class="st next">Not verifiable here</span></div>
 </div>
 </div>
@@ -224,6 +223,10 @@ footer{font-size:14px;color:var(--muted)}
 <tr><td data-l="Gap">Python bindings untested on Linux</td><td data-l="Why">Needs python3-dev and python3-venv (in <code>tools/setup-ubuntu.sh</code>). They pass on Windows.</td></tr>
 <tr><td data-l="Gap">Batched CPU NNUE slower than single</td><td data-l="Why">Kept as a lesson: GPU-shaped layout on a CPU. The lab explains it.</td></tr>
 <tr><td data-l="Gap">Null-move pruning: no measured gain</td><td data-l="Why">Neutral over 1000 games; kept as the "fewer nodes isn't more Elo" lab.</td></tr>
+<tr><td data-l="Gap">Prometheus, Grafana, rollback script</td><td data-l="Why">In <code>deploy/</code>, never started (no Docker here). <code>docker compose -f deploy/compose.yaml up</code> on Ubuntu.</td></tr>
+<tr><td data-l="Gap">Slow database stalls the server</td><td data-l="Why">The drill in <code>docs/ops/postmortems/</code>: DB calls run on the I/O thread and the latency SLI misses queueing. Follow-ups are listed there.</td></tr>
+<tr><td data-l="Gap">Variant games are not saved</td><td data-l="Why">The game database has no variant column yet, so autosave is off for variants.</td></tr>
+<tr><td data-l="Gap">Crazyhouse drag-and-drop</td><td data-l="Why">Checked through tests and screenshots, not by hand. Try it.</td></tr>
 <tr><td data-l="Gap">Starters with empty TODOs</td><td data-l="Why">Some network tests wait for their timeout instead of failing fast; the 60 s CTest limit catches them.</td></tr>
 </tbody>
 </table>
@@ -322,7 +325,7 @@ ctest --preset linux-gcc-cuda -L track10</code></pre>
 </div>
 </section>
 
-<footer class="band"><div class="wrap">ChessCpp · local repository at <code>C:\Users\prana\ChessCpp</code> · this guide lives at <code>docs/guide/index.html</code> · status as of 5 December 2026, after the track 11 merge.</div></footer>
+<footer class="band"><div class="wrap">ChessCpp · local repository at <code>C:\Users\prana\ChessCpp</code> · this guide lives at <code>docs/guide/index.html</code> · status as of 5 December 2026, all tracks merged. Companion: <a href="https://claude.ai/artifact/94Vks7Uvo6farWczsN2m4C">ChessCpp system design</a>.</div></footer>
 
 <script>
 {
@@ -339,8 +342,8 @@ const T=[
 {n:"9",t:"Your own engine",s:"done",m:["~0.9 M nodes/s; beats Stockfish level 3 (+111 Elo)","TT +152 Elo, LMR +56 Elo (SPRT); 4 threads +143 Elo"],b:["Alpha-beta, iterative deepening, quiescence, move ordering","Transposition table, Lazy SMP over a lock-free table","Strength measured with SPRT matches"],o:["Implement a search and prove each change helps with statistics","Share data between search threads without locks"],r:[["Chess Programming Wiki","https://www.chessprogramming.org/"],["Stockfish source code","https://github.com/official-stockfish/Stockfish"],["Sequential probability ratio test (Chess Programming Wiki)","https://www.chessprogramming.org/Sequential_Probability_Ratio_Test"]]},
 {n:"10",t:"SIMD, CUDA and Python",s:"done",m:["AVX2 5–9× faster than scalar","Batched CPU path 4–20× slower (lesson: layout matters)"],b:["NNUE-style evaluator: scalar, then AVX2","Batched evaluation kernel on the RTX 3070","pybind11 bindings, training in Python, wheels"],o:["Vectorize a hot loop and read the compiler's report","Profile a GPU kernel and reason about memory traffic","Expose C++ to Python safely, GIL and lifetimes included"],r:[["Intel Intrinsics Guide","https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html"],["CUDA C++ Programming Guide","https://docs.nvidia.com/cuda/cuda-c-programming-guide/"],["Programming Massively Parallel Processors, Hwu, Kirk, El Hajj",""],["pybind11 documentation","https://pybind11.readthedocs.io/"],["nnue-pytorch docs","https://github.com/official-stockfish/nnue-pytorch/wiki"]]},
 {n:"11",t:"Security and release engineering",s:"done",m:["Same .deb, byte for byte, from two builds","Fuzzers: ~3 M inputs, no findings; the lab bug found in ~20 runs"],b:["STRIDE threat model, protocol fuzzing, hardening flags","Engine sandbox with seccomp and namespaces","Reproducible builds, SBOM, signed releases, crash reports"],o:["Threat-model a system and fix what you find","Ship artifacts anyone can verify were built from the source"],r:[["Threat Modeling: Designing for Security, Shostack",""],["OpenSSF compiler hardening guide","https://best.openssf.org/Compiler-Hardening-Guides/Compiler-Options-Hardening-Guide-for-C-and-C++.html"],["Reproducible Builds","https://reproducible-builds.org/"],["Sigstore","https://www.sigstore.dev/"],["Secure Coding in C and C++, Seacord",""]]},
-{n:"12",t:"Persistence, API design, production",s:"run",m:["Part 1: SQLite + migrations + outbox; Postgres backend untested live","Part 2: load test and postmortem numbers when merged"],b:["Part 1 now: SQLite, migrations, LRU cache, outbox, PostgreSQL, chess_db CLI","Part 2 later: logs, metrics, traces, SLOs, load tests, incident drill"],o:["Design a schema, index it and prove the plan with EXPLAIN","Never lose an event: outbox and idempotent consumers","Run a service against an SLO and write a postmortem"],r:[["Designing Data-Intensive Applications, Kleppmann",""],["Use The Index, Luke","https://use-the-index-luke.com/"],["SQLite query planner","https://www.sqlite.org/queryplanner.html"],["Google SRE books","https://sre.google/books/"],["OpenTelemetry docs","https://opentelemetry.io/docs/"]]},
-{n:"13",t:"Game modes, variants and practice",s:"run",m:["Variant perft against published numbers; standard perft speed unchanged (when merged)"],b:["Chess960, King of the Hill, Three-check, Atomic, Crazyhouse in the core","Practice goals: stop the promotion, trap a piece, hold the draw, opening traps","Handicap play, play as White/Black/Random, time controls, timed puzzle run"],o:["Add rules without slowing the hot path, and prove it","Design goal predicates that are easy to test","Choose an engine by capability"],r:[["Chess960 (Chess Programming Wiki)","https://www.chessprogramming.org/Chess960"],["Fairy-Stockfish variants","https://github.com/fairy-stockfish/Fairy-Stockfish"],["python-chess variant docs","https://python-chess.readthedocs.io/en/latest/variant.html"]]}
+{n:"12",t:"Persistence, API design, production",s:"done",m:["About 5,500 moves/s per server core; p99 under the 50 ms SLO up to 64 concurrent games, 88 ms at 128","Slow-DB drill: throughput fell 86% and the paging alert would not have fired (postmortem in docs/ops)","Postgres backend untested live"],b:["SQLite, migrations, LRU cache, outbox, PostgreSQL, chess_db CLI","Plugin C ABI versioning, ADRs, protocol v2 negotiation","JSON logs, /metrics, traces, /api/ready, graceful drain, feature flags, chess_load"],o:["Design a schema, index it and prove the plan with EXPLAIN","Never lose an event: outbox and idempotent consumers","Run a service against an SLO and write a postmortem"],r:[["Designing Data-Intensive Applications, Kleppmann",""],["Use The Index, Luke","https://use-the-index-luke.com/"],["SQLite query planner","https://www.sqlite.org/queryplanner.html"],["Google SRE books","https://sre.google/books/"],["OpenTelemetry docs","https://opentelemetry.io/docs/"]]},
+{n:"13",t:"Game modes, variants and practice",s:"done",m:["26 variant perft cases match python-chess and Fairy-Stockfish; standard perft speed unchanged","All 21 engine scenarios achievable against full-strength Stockfish play"],b:["Chess960, King of the Hill, Three-check, Atomic, Crazyhouse in the core","Practice goals: stop the promotion, trap a piece, hold the draw, opening traps","Handicap play, play as White/Black/Random, time controls, timed puzzle run","Qt screens: new game dialog, handicap editor, Practice tab, crazyhouse pockets"],o:["Add rules without slowing the hot path, and prove it","Design goal predicates that are easy to test","Choose an engine by capability"],r:[["Chess960 (Chess Programming Wiki)","https://www.chessprogramming.org/Chess960"],["Fairy-Stockfish variants","https://github.com/fairy-stockfish/Fairy-Stockfish"],["python-chess variant docs","https://python-chess.readthedocs.io/en/latest/variant.html"]]}
 ];
 const L={done:"Merged",run:"Being built",next:"Next"};
 const li=a=>a.map(x=>`<li>${x}</li>`).join('');
