@@ -1,0 +1,181 @@
+# deploy/prometheus/alerts.yml: SLO recording rules and alerts for chess_server.
+#
+# UNVERIFIED: not run (no Docker available). Syntax-checked as YAML only;
+# run `promtool check rules deploy/prometheus/alerts.yml` where promtool exists.
+#
+# SLOs (docs/ops/slo.md):
+#   availability  99.9% over 28 days; SLI = 1 - internal errors / requests
+#                 (only chess_errors_total{code="internal"} is a server fault;
+#                 illegal_move etc. are client errors and do not burn budget)
+#   latency       move latency p99 < 50 ms
+# Error budget: 0.1% of requests over 28 days.
+#
+# Burn-rate alerts follow the multi-window, multi-burn-rate pattern from the
+# Google SRE Workbook ("Alerting on SLOs"): a long window proves the burn is
+# significant, a short window (1/12 of it) proves it is still happening, so
+# the alert resets quickly after a fix or a rollback.
+#   fast: 14.4x burn over 1h and 5m -> 2% of the 28-day budget in 1 hour  (page)
+#   slow:  6x  burn over 6h and 30m -> 5% of the 28-day budget in 6 hours (page)
+#
+# `or vector(0)` on the error side: chess_errors_total{code="internal"} does
+# not exist until the first internal error, and "no errors" must read as 0,
+# not as "no data". With zero requests the ratio is NaN and no alert fires.
+
+groups:
+  - name: chess_server_sli
+    interval: 15s
+    rules:
+      # Request and internal-error rates per window.
+      - record: chess:requests:rate5m
+        expr: sum(rate(chess_requests_total[5m]))
+      - record: chess:requests:rate30m
+        expr: sum(rate(chess_requests_total[30m]))
+      - record: chess:requests:rate1h
+        expr: sum(rate(chess_requests_total[1h]))
+      - record: chess:requests:rate6h
+        expr: sum(rate(chess_requests_total[6h]))
+
+      - record: chess:errors_internal:rate5m
+        expr: sum(rate(chess_errors_total{code="internal"}[5m])) or vector(0)
+      - record: chess:errors_internal:rate30m
+        expr: sum(rate(chess_errors_total{code="internal"}[30m])) or vector(0)
+      - record: chess:errors_internal:rate1h
+        expr: sum(rate(chess_errors_total{code="internal"}[1h])) or vector(0)
+      - record: chess:errors_internal:rate6h
+        expr: sum(rate(chess_errors_total{code="internal"}[6h])) or vector(0)
+
+      # Availability error ratio (1 - SLI) per window.
+      - record: chess:availability_error_ratio:rate5m
+        expr: chess:errors_internal:rate5m / chess:requests:rate5m
+      - record: chess:availability_error_ratio:rate30m
+        expr: chess:errors_internal:rate30m / chess:requests:rate30m
+      - record: chess:availability_error_ratio:rate1h
+        expr: chess:errors_internal:rate1h / chess:requests:rate1h
+      - record: chess:availability_error_ratio:rate6h
+        expr: chess:errors_internal:rate6h / chess:requests:rate6h
+
+      # The SLI itself, for dashboards.
+      - record: chess:availability:ratio_rate5m
+        expr: 1 - chess:availability_error_ratio:rate5m
+
+      # Move latency quantiles from the histogram.
+      - record: chess:move_latency_seconds:p50_5m
+        expr: histogram_quantile(0.50, sum by (le) (rate(chess_move_latency_seconds_bucket[5m])))
+      - record: chess:move_latency_seconds:p99_5m
+        expr: histogram_quantile(0.99, sum by (le) (rate(chess_move_latency_seconds_bucket[5m])))
+      # Fraction of moves under the 50 ms threshold (0.05 is a real bucket
+      # boundary, so this is exact, unlike the interpolated quantile).
+      - record: chess:move_latency_good_ratio:rate5m
+        expr: |
+          sum(rate(chess_move_latency_seconds_bucket{le="0.05"}[5m]))
+            /
+          sum(rate(chess_move_latency_seconds_count[5m]))
+
+      - record: chess:db_latency_seconds:p99_5m
+        expr: histogram_quantile(0.99, sum by (le, op) (rate(chess_db_latency_seconds_bucket[5m])))
+
+  # The 28-day budget is evaluated less often: a 28d range is expensive.
+  - name: chess_server_error_budget
+    interval: 1m
+    rules:
+      - record: chess:availability_error_ratio:rate28d
+        expr: |
+          (sum(increase(chess_errors_total{code="internal"}[28d])) or vector(0))
+            /
+          sum(increase(chess_requests_total[28d]))
+      # 1 = untouched budget, 0 = exhausted, < 0 = SLO missed.
+      - record: chess:error_budget_remaining:ratio28d
+        expr: 1 - chess:availability_error_ratio:rate28d / 0.001
+
+  - name: chess_server_alerts
+    rules:
+      - alert: ChessAvailabilityBurnRateFast
+        expr: |
+          chess:availability_error_ratio:rate1h > (14.4 * 0.001)
+            and
+          chess:availability_error_ratio:rate5m > (14.4 * 0.001)
+        for: 2m
+        labels:
+          severity: page
+          slo: availability
+        annotations:
+          summary: "chess_server is burning its error budget 14.4x too fast"
+          description: >-
+            Internal-error ratio is {{ $value | humanizePercentage }} (5m);
+            at this rate 2% of the 28-day budget goes every hour.
+            If it started with a deploy, roll back: docs/ops/runbook-rollback.md
+          runbook: docs/ops/runbook-rollback.md
+
+      - alert: ChessAvailabilityBurnRateSlow
+        expr: |
+          chess:availability_error_ratio:rate6h > (6 * 0.001)
+            and
+          chess:availability_error_ratio:rate30m > (6 * 0.001)
+        for: 15m
+        labels:
+          severity: page
+          slo: availability
+        annotations:
+          summary: "chess_server is burning its error budget 6x too fast"
+          description: >-
+            Internal-error ratio is {{ $value | humanizePercentage }} (30m);
+            at this rate 5% of the 28-day budget goes every 6 hours.
+          runbook: docs/ops/runbook-rollback.md
+
+      - alert: ChessMoveLatencyHigh
+        expr: chess:move_latency_seconds:p99_5m > 0.05
+        for: 10m
+        labels:
+          severity: page
+          slo: latency
+        annotations:
+          summary: "chess_server move latency p99 above the 50 ms SLO"
+          description: "p99 move latency is {{ $value | humanizeDuration }} (SLO: 50ms)."
+          runbook: docs/ops/runbook-rollback.md
+
+      - alert: ChessServerDown
+        expr: up{job="chess_server"} == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "Prometheus cannot scrape chess_server"
+          description: "{{ $labels.instance }} has been unreachable for 1 minute."
+
+      - alert: ChessServerNotReady
+        # Draining is expected during a deploy; not-ready while not draining is not.
+        expr: chess_ready == 0 and chess_draining == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "chess_server is up but not ready"
+          description: >-
+            /api/ready has returned 503 (not draining) for 2 minutes.
+            Check its checks: curl -s localhost:7878/api/ready
+
+      - alert: ChessEngineCrashLoop
+        expr: increase(chess_engine_restarts_total[10m]) > 3
+        labels:
+          severity: ticket
+        annotations:
+          summary: "The analysis engine is crash-looping"
+          description: "{{ $value | humanize }} engine restarts in 10 minutes; chess_engine_up may be flapping."
+
+      - alert: ChessDbSlow
+        expr: chess:db_latency_seconds:p99_5m > 0.1
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Database p99 latency above 100 ms for op {{ $labels.op }}"
+          description: "p99 {{ $labels.op }} latency is {{ $value | humanizeDuration }}."
+
+      - alert: ChessFaultInjectionActive
+        # Not a failure by itself: tells whoever is on call that a drill is running.
+        expr: sum by (fault) (increase(chess_faults_injected_total[5m])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "Fault {{ $labels.fault }} is being injected (feature flag)"
+          description: "A fault.* flag is on. Reset deploy/flags.json when the drill is over."

@@ -78,6 +78,14 @@ CHESS_CORE_API std::string write_pgn(const PgnGame& game);
 
 // Converting between a playable Game and a PgnGame.
 CHESS_CORE_API PgnGame to_pgn(const Game& game, std::vector<PgnTag> tags = {});
+// Replays the main line of `game` from its start position.
+CHESS_CORE_API Game game_from_pgn(const PgnGame& game);
+
+// Deprecated in 0.3 (track 12): "to_game" did not say what it converts from,
+// and reads badly next to to_pgn. Still exported from the shared library, so
+// programs linked against an older libchess_core keep running (ABI); calling
+// it from new code warns (API). Migration: docs/api/versioning.md.
+[[deprecated("use game_from_pgn(pgn) instead; removed in 1.0")]]
 CHESS_CORE_API Game to_game(const PgnGame& game);
 
 // ---------------------------------------------------------------------------

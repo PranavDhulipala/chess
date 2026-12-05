@@ -9,6 +9,8 @@
 //   history [LIMIT]                 finished games (REST: GET /api/games)
 //   discover [SECONDS]              servers announcing themselves on the LAN (UDP)
 //   resolve HOST [PORT]             what DNS says about a host name
+//   ready                           GET /api/ready: exit 0 if the server is ready (health checks, deploy scripts)
+//   metrics                         GET /metrics (Prometheus text)
 //
 // Defaults: --host 127.0.0.1 --port 7878 (7879 if --tls-ca is given).
 
@@ -34,7 +36,7 @@ using namespace std::chrono_literals;
 int usage() {
     std::cerr << "usage: chess_client [--host H] [--port P] [--tls-ca FILE [--tls-name NAME]] <command>\n"
                  "commands: register USER PASS | play USER PASS [OPPONENT] | spectate GAME_ID |\n"
-                 "          history [LIMIT] | discover [SECONDS] | resolve HOST [PORT]\n";
+                 "          history [LIMIT] | discover [SECONDS] | resolve HOST [PORT] | ready | metrics\n";
     return 2;
 }
 
@@ -163,11 +165,18 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    if ((command == "history" || command == "spectate") && options.tls) {
+    if ((command == "history" || command == "spectate" || command == "ready" || command == "metrics") && options.tls) {
         // The CLI's HTTP and WebSocket helpers speak plain TCP only (a browser
         // or curl can use the TLS port).
         std::cerr << command << " uses the plain port: drop --tls-ca\n";
         return 2;
+    }
+    if (command == "ready" || command == "metrics") {
+        // Track 12: for container health checks and deploy scripts (no curl needed).
+        auto r = net::http_get(options.host, options.port, command == "ready" ? "/api/ready" : "/metrics", 3s);
+        if (!r) return fail(r.error());
+        std::cout << r->body << (r->body.ends_with('\n') ? "" : "\n");
+        return r->status == 200 ? 0 : 1;
     }
     if (command == "history") {
         auto r = net::http_get(options.host, options.port, "/api/games?limit=" + (args.size() >= 2 ? args[1] : std::string("20")));

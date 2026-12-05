@@ -8,6 +8,7 @@
 #include <deque>
 #include <format>
 #include <mutex>
+#include <random>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -32,10 +33,55 @@ public:
     virtual void deliver(const Envelope& envelope) = 0;  // any thread
 };
 
-struct Counters {
-    std::atomic<std::uint64_t> accepted{0}, active{0}, frames{0}, bad_frames{0}, rate_limited{0}, idle_timeouts{0},
-        slow_consumers{0}, tls_failures{0}, http_requests{0}, websocket_sessions{0}, events_published{0};
+// A statistic: an atomic for stats() (track 8), mirrored into a Prometheus
+// counter or gauge (track 12) once the server has attached one.
+struct Stat {
+    std::atomic<std::uint64_t> n{0};
+    ops::Counter* counter = nullptr;
+    ops::Gauge* gauge = nullptr;
+    void operator++() {
+        ++n;
+        if (counter) counter->inc();
+        if (gauge) gauge->inc();
+    }
+    void operator--() {
+        --n;
+        if (gauge) gauge->dec();
+    }
+    Stat& operator+=(std::uint64_t k) {
+        n += k;
+        if (counter) counter->inc(static_cast<double>(k));
+        return *this;
+    }
+    std::uint64_t load() const { return n.load(); }
+    operator std::uint64_t() const { return n.load(); }
 };
+
+struct Counters {
+    Stat accepted, active, frames, bad_frames, rate_limited, idle_timeouts, slow_consumers, tls_failures, http_requests,
+        websocket_sessions, events_published;
+};
+
+// Prometheus instruments, looked up once (a registry lookup takes a lock).
+struct Instruments {
+    ops::Counter* moves = nullptr;
+    ops::Histogram* move_latency = nullptr;
+    ops::Counter* games_finished = nullptr;
+    ops::Gauge* games_active = nullptr;
+    ops::Gauge* ready = nullptr;
+    ops::Gauge* draining = nullptr;
+    ops::Counter* dropped = nullptr;  // fault injection
+    std::array<ops::Counter*, std::variant_size_v<Message>> requests{};
+};
+
+// The W3C traceparent header: "00-<32 hex trace id>-<16 hex parent id>-<flags>".
+std::string trace_id_from_traceparent(std::string_view header) {
+    if (header.size() >= 55 && header.substr(0, 3) == "00-" && header[35] == '-') {
+        const std::string id(header.substr(3, 32));
+        if (ops::is_hex_id(id, 32)) return id;
+    }
+    return {};
+}
 
 nlohmann::json to_json(const storage::GameRecord& g) {
     return {{"id", g.id},         {"white", g.white},   {"black", g.black},         {"event", g.event},
@@ -84,10 +130,28 @@ if (!game) {
 }  // namespace
 
 struct ChessServer::Impl {
-    Impl(ServerOptions o, GameService& s) : options(std::move(o)), service(s) {}
+    Impl(ServerOptions o, GameService& s)
+        : options(std::move(o)),
+          service(s),
+          own_metrics(options.metrics ? nullptr : ops::MetricsRegistry::create()),
+          metrics(options.metrics ? *options.metrics : *own_metrics) {
+        attach_metrics();
+        publish = options.on_game_saved;
+        if (!publish) {
+            publish = [this](const storage::OutboxEvent& e) {
+                log(std::format("outbox: {} #{} {}", e.topic, e.id, e.payload));
+                return true;
+            };
+        }
+    }
 
     ServerOptions options;
     GameService& service;
+    std::unique_ptr<ops::MetricsRegistry> own_metrics;
+    ops::MetricsRegistry& metrics;
+    Instruments instruments;
+    storage::Publisher publish;
+    std::atomic<bool> draining{false};
     Counters counters;  // declared before io: connections destroyed with io still count
 
     std::mutex registry_mutex;
@@ -107,6 +171,64 @@ struct ChessServer::Impl {
 
     void log(std::string_view text) {
         if (options.log) options.log(text);
+    }
+
+    // The version this server speaks at most, now: the flag protocol.v2=false
+    // turns v2 off at runtime (a kill switch if v2 misbehaves in production).
+    std::uint32_t max_version() const {
+        std::uint32_t v = options.max_protocol_version;
+        if (options.flags && !options.flags->enabled("protocol.v2", true)) v = std::min<std::uint32_t>(v, 1);
+        return std::max(v, MinProtocolVersion);
+    }
+
+    void attach_metrics() {
+        auto& m = metrics;
+        counters.accepted.counter = &m.counter("chess_connections_accepted_total", "TCP connections accepted.");
+        counters.active.gauge = &m.gauge("chess_connections_active", "Open connections (protocol, HTTP, WebSocket).");
+        counters.bad_frames.counter = &m.counter("chess_bad_frames_total", "Malformed frames (the connection is closed).");
+        counters.rate_limited.counter = &m.counter("chess_rate_limited_total", "Requests refused by the per-connection rate limit.");
+        counters.idle_timeouts.counter = &m.counter("chess_idle_timeouts_total", "Connections closed for being idle.");
+        counters.slow_consumers.counter = &m.counter("chess_slow_consumers_total", "Connections dropped for not reading.");
+        counters.tls_failures.counter = &m.counter("chess_tls_failures_total", "Failed TLS handshakes.");
+        counters.http_requests.counter = &m.counter("chess_http_requests_total", "HTTP requests (REST, metrics, WebSocket upgrades).");
+        counters.events_published.counter = &m.counter("chess_outbox_published_total", "Outbox events published.");
+        counters.websocket_sessions.counter = &m.counter("chess_websocket_sessions_total", "WebSocket spectator sessions.");
+        instruments.moves = &m.counter("chess_moves_total", "Moves played.");
+        instruments.move_latency = &m.histogram("chess_move_latency_seconds", "Time to handle a move request (decode to reply).",
+                                                ops::latency_buckets());
+        instruments.games_finished = &m.counter("chess_games_finished_total", "Games ended (any result, aborted included).");
+        instruments.games_active = &m.gauge("chess_games_active", "Games in progress.");
+        instruments.ready = &m.gauge("chess_ready", "1 if GET /api/ready answers 200.");
+        instruments.draining = &m.gauge("chess_draining", "1 while the server drains for shutdown.");
+        instruments.dropped = &m.counter("chess_faults_injected_total", "Faults injected by the drill flags.", {{"fault", "drop_connection"}});
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            ((instruments.requests[I] = &m.counter("chess_requests_total", "Protocol requests by message type.",
+                                                   {{"type", std::string(std::variant_alternative_t<I, Message>::type_name)}})),
+             ...);
+        }(std::make_index_sequence<std::variant_size_v<Message>>{});
+        m.gauge("chess_build_info", "Always 1; the labels say what is running.", {{"version", options.version}}).set(1);
+    }
+
+    void count_error(std::uint32_t code) {
+        metrics.counter("chess_errors_total", "Error replies by code.", {{"code", std::string(to_string(static_cast<ErrorCode>(code)))}}).inc();
+    }
+
+    void count_finished(const std::vector<Notice>& notices) {
+        for (const auto& n : notices) {
+            if (std::holds_alternative<GameOver>(n.message) && !n.users.empty()) instruments.games_finished->inc();
+        }
+    }
+
+    bool is_ready() const {
+        if (draining) return false;
+        return options.health ? options.health->ready() : true;
+    }
+
+    std::string render_metrics() {
+        instruments.games_active->set(service.live_game_count());
+        instruments.ready->set(is_ready() ? 1 : 0);
+        instruments.draining->set(draining ? 1 : 0);
+        return metrics.render();
     }
 
     void subscribe(std::vector<std::weak_ptr<Peer>>& list, std::weak_ptr<Peer> peer) {
@@ -176,9 +298,14 @@ public:
     }
 
     void deliver(const Envelope& envelope) override {
-        std::string bytes = mode_.load() == Mode::WebSocket ? ws_encode(WsOpcode::Text, encode_json(envelope))
-                                                             : encode_frame(encode_binary(envelope));
-        asio::post(strand_, [self = shared_from_this(), bytes = std::move(bytes)]() mutable { self->enqueue(std::move(bytes)); });
+        asio::post(strand_, [self = shared_from_this(), bytes = encode(envelope)]() mutable { self->enqueue(std::move(bytes)); });
+    }
+
+    // Sends what is queued, then closes the connection (any thread).
+    void flush_and_close() {
+        asio::post(strand_, [self = shared_from_this()] {
+            if (!self->closed_) self->close_after_flush();
+        });
     }
 
     const Strand& strand() const { return strand_; }
@@ -218,10 +345,16 @@ private:
         wake_.cancel();
     }
 
+    // In the connection's mode and negotiated protocol version.
+    std::string encode(const Envelope& envelope) const {
+        const std::uint32_t v = version_.load();
+        return mode_.load() == Mode::WebSocket ? ws_encode(WsOpcode::Text, encode_json(envelope, v))
+                                               : encode_frame(encode_binary(envelope, v));
+    }
+
     void send(std::uint32_t request_id, Message message) {
-        Envelope envelope{request_id, std::move(message)};
-        enqueue(mode_.load() == Mode::WebSocket ? ws_encode(WsOpcode::Text, encode_json(envelope))
-                                                : encode_frame(encode_binary(envelope)));
+        if (const auto* e = std::get_if<Error>(&message)) server_.count_error(e->code);
+        enqueue(encode(Envelope{request_id, std::move(message)}));
     }
 
     // One writer per connection: writes never interleave, and a slow socket
@@ -327,6 +460,21 @@ private:
             send(envelope->request_id, make_error(ErrorCode::RateLimited, "too many requests: slow down"));
             co_return;
         }
+        // Drill: drop this share of connections mid-session, as a flaky
+        // network or a load balancer restart would. Clients must reconnect,
+        // resume and retry (idempotency keys) without losing a move.
+        if (hello_done_ && server_.options.flags) {
+            if (const auto pct = server_.options.flags->number("fault.drop_connection_pct"); pct > 0) {
+                thread_local std::mt19937 rng{std::random_device{}()};
+                if (static_cast<std::int64_t>(rng() % 100) < pct) {
+                    server_.instruments.dropped->inc();
+                    if (auto* l = server_.options.logger) l->warn("dropping connection (injected fault)", {{"user", user_}});
+                    close();
+                    co_return;
+                }
+            }
+        }
+        if (const auto i = envelope->body.index(); i < server_.instruments.requests.size()) server_.instruments.requests[i]->inc();
         co_await dispatch(*envelope);
     }
 
@@ -340,14 +488,31 @@ private:
             if (!hello) {
                 send(id, make_error(ErrorCode::BadRequest, "the first message must be hello"));
                 close_after_flush();
-            } else if (hello->version != ProtocolVersion) {
-                send(id, make_error(ErrorCode::UnsupportedVersion,
-                                    std::format("this server speaks version {}, not {}", ProtocolVersion, hello->version)));
-                close_after_flush();
-            } else {
-                hello_done_ = true;
-                send(id, Welcome{ProtocolVersion, opts_.name});
+                co_return;
             }
+            // The handshake itself (Hello, Welcome, its Error) is always
+            // encoded as v1 (version_ is still 1), so any client can read it.
+            const std::uint32_t max = server_.max_version();
+            // BEGIN SOLUTION(track12): Version negotiation: accept an offer >= MinProtocolVersion (only exactly `max` without opts_.negotiate_down), answer Welcome{min(offer, max), opts_.name} and speak that version from then on (version_); otherwise UnsupportedVersion and close_after_flush().
+            const bool acceptable = opts_.negotiate_down ? hello->version >= MinProtocolVersion : hello->version == max;
+            if (!acceptable) {
+                send(id, make_error(ErrorCode::UnsupportedVersion,
+                                    std::format("this server speaks versions {}..{}, not {}", MinProtocolVersion, max, hello->version)));
+                close_after_flush();
+                co_return;
+            }
+            const std::uint32_t agreed = std::min(hello->version, max);
+            hello_done_ = true;
+            send(id, Welcome{agreed, opts_.name});
+            version_ = agreed;
+            // STUB if (hello->version != max) {
+            // STUB     send(id, make_error(ErrorCode::UnsupportedVersion, "unsupported version"));
+            // STUB     close_after_flush();
+            // STUB     co_return;
+            // STUB }
+            // STUB hello_done_ = true;
+            // STUB send(id, Welcome{max, opts_.name});
+            // END SOLUTION
             co_return;
         }
 
@@ -385,15 +550,48 @@ private:
             if (const auto* c = std::get_if<Challenge>(&body)) {
                 r = service.challenge(*user, c->opponent);
             } else if (const auto* mv = std::get_if<Move>(&body)) {
-                r = service.submit_move(*user, *mv);
+                r = handle_move(*user, *mv);
             } else if (const auto* rs = std::get_if<Resign>(&body)) {
                 r = service.resign(*user, rs->game_id);
             } else {
                 r.reply = make_error(ErrorCode::BadRequest, std::format("a client can't send '{}'", type_name(body)));
             }
             send(id, std::move(r.reply));
+            server_.count_finished(r.notices);
             server_.deliver(r.notices);
         }
+    }
+
+    // A move, traced and timed. The span's trace id is the client's
+    // (Move.trace_id, protocol v2) when it sent one: the client's logs, ours
+    // and the database spans then share one id. No co_await in here: the
+    // span sets this thread's trace context.
+    Response handle_move(const std::string& user, const Move& mv) {
+        const auto t0 = std::chrono::steady_clock::now();
+        ops::Tracer* tracer = server_.options.tracer;
+        if (tracer && server_.options.flags && !server_.options.flags->enabled("tracing", true)) tracer = nullptr;
+        ops::Span span = tracer ? tracer->start("move", mv.trace_id) : ops::Span{};
+        std::optional<ops::ScopedContext> context;  // no tracer: still tag the log lines
+        if (!span.active() && ops::is_hex_id(mv.trace_id, 32)) context.emplace(ops::TraceContext{mv.trace_id, ops::random_id(8)});
+        span.set_attribute("game_id", static_cast<std::int64_t>(mv.game_id));
+        span.set_attribute("uci", mv.uci);
+        span.set_attribute("user", user);
+
+        Response r = server_.service.submit_move(user, mv);
+
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        server_.instruments.move_latency->observe(seconds);
+        ops::Logger* logger = server_.options.logger;
+        if (const auto* e = std::get_if<Error>(&r.reply)) {
+            span.set_error(e->message);
+            if (logger) logger->info("move refused", {{"game_id", mv.game_id}, {"uci", mv.uci}, {"user", user}, {"error", e->message}});
+        } else {
+            server_.instruments.moves->inc();
+            if (logger && logger->enabled(ops::Level::Debug)) {
+                logger->debug("move", {{"game_id", mv.game_id}, {"uci", mv.uci}, {"user", user}, {"ms", seconds * 1000}});
+            }
+        }
+        return r;
     }
 
     void bind_session(const std::string& user, const std::string& token) {
@@ -432,7 +630,14 @@ private:
                 close_after_flush();
                 co_return;
             }
-            const auto [status, type, body] = route(*request);
+            // Every HTTP request runs in a trace context: the caller's
+            // (traceparent header) or a new one, so its log lines correlate.
+            std::string trace_id = trace_id_from_traceparent(request->header("traceparent").value_or(""));
+            if (trace_id.empty()) trace_id = ops::random_id(16);
+            const auto [status, type, body] = [&] {
+                ops::ScopedContext context({trace_id, ops::random_id(8)});
+                return route(*request);
+            }();
             const bool keep = request->keep_alive();
             enqueue(http_response(status, type, body, keep));
             if (!keep) {
@@ -446,6 +651,43 @@ private:
         const std::string_view path = request.path();
         GameService& service = server_.service;
         if (path == "/") return {200, "text/html; charset=utf-8", std::string(SpectatorPage)};
+        // Track 12: operations endpoints.
+        if (path == "/metrics") return {200, std::string(ops::PrometheusContentType), server_.render_metrics()};
+        if (path == "/api/ready") {
+            const bool ready = server_.is_ready();
+            std::string report = server_.options.health ? server_.options.health->report_json()
+                                                        : nlohmann::json{{"status", ready ? "ready" : "draining"}}.dump();
+            if (server_.draining && server_.options.health && !server_.options.health->draining()) {
+                report = nlohmann::json{{"status", "draining"}}.dump();
+            }
+            return {ready ? 200 : 503, "application/json", std::move(report)};
+        }
+        if (path == "/api/version") {
+            return {200, "application/json",
+                    nlohmann::json{{"version", server_.options.version},
+                                   {"protocol", {{"min", MinProtocolVersion}, {"max", server_.max_version()}}},
+                                   {"metrics", ops::MetricsRegistry::backend()},
+                                   {"tracing", ops::Tracer::backend()}}
+                        .dump()};
+        }
+        if (path == "/api/flags") {
+            return {200, "application/json", server_.options.flags ? server_.options.flags->to_json() : std::string("{}")};
+        }
+        if (path == "/api/traces") {
+            nlohmann::json out = nlohmann::json::array();
+            if (server_.options.spans) {
+                for (const auto& sp : server_.options.spans->recent()) {
+                    out.push_back({{"name", sp.name},
+                                   {"trace_id", sp.trace_id},
+                                   {"span_id", sp.span_id},
+                                   {"parent_id", sp.parent_id},
+                                   {"duration_us", sp.duration.count()},
+                                   {"error", sp.error},
+                                   {"status", sp.status}});
+                }
+            }
+            return {200, "application/json", out.dump()};
+        }
         if (path == "/api/live") {
             nlohmann::json games = nlohmann::json::array();
             for (const auto& g : service.live_games()) games.push_back(to_json(g));
@@ -472,6 +714,10 @@ private:
     }
 
     awaitable<void> serve_websocket(const HttpRequest& request, std::string leftover) {
+        // JSON is versioned too: ?v=2 asks for v2 messages (default v1, what
+        // the track 8 page and old clients expect).
+        const auto v = parse_int<std::uint32_t>(request.query("v").value_or("1")).value_or(1);
+        version_ = std::clamp(v, MinProtocolVersion, server_.max_version());
         const auto game_id = parse_int<GameNo>(request.path().substr(10));
         if (!game_id || !server_.service.game(*game_id)) {
             enqueue(http_response(404, "text/plain", "no such game\n", false));
@@ -539,6 +785,7 @@ private:
     bool closing_ = false;
     bool hello_done_ = false;
     std::atomic<Mode> mode_{Mode::Binary};
+    std::atomic<std::uint32_t> version_{MinProtocolVersion};  // negotiated in the Hello
     TokenBucket bucket_;
     std::string user_;
     std::string token_;
@@ -579,13 +826,6 @@ awaitable<void> ChessServer::Impl::accept_loop(tcp::acceptor& acceptor, bool sec
 
 awaitable<void> ChessServer::Impl::outbox_loop() {
     asio::steady_timer timer(io);
-    storage::Publisher publish = options.on_game_saved;
-    if (!publish) {
-        publish = [this](const storage::OutboxEvent& e) {
-            log(std::format("outbox: {} #{} {}", e.topic, e.id, e.payload));
-            return true;
-        };
-    }
     for (;;) {
         timer.expires_after(options.outbox_interval);
         auto [ec] = co_await timer.async_wait(use_tuple);
@@ -676,6 +916,86 @@ void ChessServer::stop() {
     impl.threads.clear();
     impl.hash_pool.join();
 }
+
+DrainReport ChessServer::drain(std::chrono::milliseconds deadline, std::chrono::milliseconds unready_grace) {
+    using Clock = std::chrono::steady_clock;
+    Impl& impl = *impl_;
+    DrainReport report;
+    const auto t0 = Clock::now();
+    if (impl.draining.exchange(true) || impl.stopped) return report;
+    if (impl.options.health) impl.options.health->set_draining(true);  // /api/ready -> 503: the balancer stops sending
+    auto* logger = impl.options.logger;
+    if (logger) logger->info("draining", {{"deadline_ms", deadline.count()}, {"unready_grace_ms", unready_grace.count()}});
+    impl.service.begin_drain();  // new games: ShuttingDown
+    report.live_at_start = impl.service.live_game_count();  // before the grace: games may end during it
+    // Keep accepting for a moment: the load balancer has to see the 503 on
+    // /api/ready before we stop answering, or it routes new players to a
+    // closed port. Reconnecting players of running games still get in.
+    if (unready_grace.count() > 0) std::this_thread::sleep_for(unready_grace);
+
+    // BEGIN SOLUTION(track12): Graceful drain (new games are already refused). 1) Stop accepting: close both acceptors (post to impl.io). 2) Poll live_game_count() (every ~20 ms) until 0 or t0 + deadline. 3) If games remain: report.deadline_hit, abort_live_games("aborted: server shutdown"), count_finished + deliver the notices, report.aborted. 4) Flush the outbox: dispatch_outbox(impl.publish) until it returns 0 (or fails), adding to report.events_flushed and counters.events_published. 5) flush_and_close() every connection and wait (up to 2 s) for counters.active to reach 0.
+    const auto until = t0 + deadline;
+    asio::post(impl.io, [&impl] {
+        std::error_code ec;
+        if (impl.plain_acceptor) impl.plain_acceptor->close(ec);
+        if (impl.tls_acceptor) impl.tls_acceptor->close(ec);
+    });
+
+    int live = impl.service.live_game_count();
+    while (live > 0 && Clock::now() < until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        live = impl.service.live_game_count();
+    }
+    report.finished = report.live_at_start - live;  // games that ended on their own
+    if (live > 0) {
+        report.deadline_hit = true;
+        const auto notices = impl.service.abort_live_games("aborted: server shutdown");
+        impl.count_finished(notices);
+        impl.deliver(notices);
+        report.aborted = live;
+    }
+
+    for (int round = 0; round < 1000; ++round) {
+        const auto n = impl.service.dispatch_outbox(impl.publish);
+        if (!n) {
+            if (logger) logger->error("outbox flush failed", {{"error", n.error()}});
+            break;
+        }
+        if (*n == 0) break;
+        report.events_flushed += *n;
+        impl.counters.events_published += static_cast<std::uint64_t>(*n);
+    }
+
+    std::vector<std::shared_ptr<Peer>> connections;
+    {
+        std::lock_guard lock(impl.registry_mutex);
+        for (const auto& w : impl.all_connections) {
+            if (auto p = w.lock()) connections.push_back(std::move(p));
+        }
+    }
+    for (auto& p : connections) std::static_pointer_cast<Connection>(p)->flush_and_close();
+    const auto flush_until = Clock::now() + std::chrono::seconds(2);
+    while (impl.counters.active.load() > 0 && Clock::now() < flush_until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    // STUB // nothing: stop() then drops the games in progress, their players' last messages and the outbox
+    // END SOLUTION
+
+    report.took = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0);
+    if (logger) {
+        logger->info("drained", {{"live_at_start", report.live_at_start},
+                                 {"finished", report.finished},
+                                 {"aborted", report.aborted},
+                                 {"events_flushed", report.events_flushed},
+                                 {"deadline_hit", report.deadline_hit},
+                                 {"ms", report.took.count()}});
+    }
+    return report;
+}
+
+bool ChessServer::draining() const { return impl_->draining; }
+
+std::string ChessServer::metrics_text() { return impl_->render_metrics(); }
 
 std::uint16_t ChessServer::port() const { return impl_->plain_port; }
 std::uint16_t ChessServer::tls_port() const { return impl_->secure_port; }

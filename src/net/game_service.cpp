@@ -96,6 +96,7 @@ GameService::LiveGame& GameService::start_game(const std::string& white, const s
 
 Response GameService::challenge(const std::string& user, const std::string& opponent) {
     std::lock_guard lock(mutex_);
+    if (draining_) return {make_error(ErrorCode::ShuttingDown, "the server is shutting down: no new games"), {}};
     if (opponent.empty()) {
         // Matchmaking: pair with whoever is waiting (they get White), or wait.
         if (!waiting_ || *waiting_ == user) {
@@ -124,6 +125,11 @@ Response GameService::submit_move(const std::string& user, const Move& move) {
     if (it == games_.end()) return {make_error(ErrorCode::NoSuchGame, std::format("no game {}", move.game_id)), {}};
     LiveGame& g = *it->second;
 
+    // Protocol v2: MovePlayed carries the move in SAN, which needs the
+    // position *before* the move.
+    std::string san;
+    if (const auto parsed = parse_uci(g.game.position(), move.uci)) san = to_san(g.game.position(), *parsed);
+
     auto applied = apply_move(g, user, move);
     if (!applied) return {applied.error(), {}};
     const MoveOk ok = *applied;
@@ -131,7 +137,7 @@ Response GameService::submit_move(const std::string& user, const Move& move) {
 
     std::vector<Notice> notices;
     const auto [result, reason] = result_and_reason(g.game.result());
-    notices.push_back(Notice{{g.white, g.black}, g.id, MovePlayed{g.id, ok.ply, to_uci(g.game.moves().back()), ok.fen, result}});
+    notices.push_back(Notice{{g.white, g.black}, g.id, MovePlayed{g.id, ok.ply, to_uci(g.game.moves().back()), ok.fen, result, san}});
     if (result != "*") notices.push_back(finish(g, result, reason));
     return {ok, std::move(notices)};
 }
@@ -239,6 +245,42 @@ std::expected<int, std::string> GameService::dispatch_outbox(const storage::Publ
     auto n = dispatcher.dispatch_once();
     if (!n) return std::unexpected(n.error().what());
     return *n;
+}
+
+void GameService::begin_drain() {
+    std::lock_guard lock(mutex_);
+    draining_ = true;
+    waiting_.reset();  // nobody will be paired any more
+    challenges_.clear();
+}
+
+bool GameService::draining() const {
+    std::lock_guard lock(mutex_);
+    return draining_;
+}
+
+int GameService::live_game_count() {
+    std::lock_guard lock(mutex_);
+    int n = 0;
+    for (const auto& [id, g] : games_) n += g->over ? 0 : 1;
+    return n;
+}
+
+std::vector<Notice> GameService::abort_live_games(const std::string& reason) {
+    std::lock_guard lock(mutex_);
+    std::vector<Notice> notices;
+    for (auto& [id, g] : games_) {
+        if (!g->over) notices.push_back(finish(*g, "*", reason));
+    }
+    return notices;
+}
+
+std::expected<std::string, std::string> GameService::check_database() {
+    std::lock_guard lock(mutex_);
+    if (!repo_) return std::string("no database (games are not stored)");
+    auto s = repo_->stats();
+    if (!s) return std::unexpected(s.error().what());
+    return std::format("{} games, {} outbox events pending, schema v{}", s->games, s->pending_events, s->schema_version);
 }
 
 }  // namespace chess::net

@@ -116,7 +116,49 @@ in the venv), then `PYTHONPATH=build/linux-gcc/python pytest python/tests`.
 - `tools/release.sh 0.3.0` is a dry run of a release (version bump, changelog,
   tag). `--apply` commits and tags, but never pushes.
 
-## 6. Not verified yet: please check these first
+## 6. Operations (track 12)
+
+The server exposes Prometheus metrics, readiness and traces, and drains
+gracefully on SIGTERM. Run it with a flags file so you can change feature
+flags and inject faults while it runs:
+
+```bash
+B=build/linux-gcc/src/net
+echo '{}' > /tmp/flags.json
+$B/chess_server --port 7878 --db /tmp/chess.db --flags-file /tmp/flags.json                 --log-format json --pbkdf2-iterations 1000 &
+curl -s localhost:7878/api/ready       # 200 and the health checks as JSON
+curl -s localhost:7878/metrics | grep '^chess_'
+$B/chess_client --port 7878 ready      # the same check the compose healthcheck uses
+```
+
+Every option also comes from `CHESSCPP_<NAME>` or a config file; run
+`chess_server --help` to see the layers.
+
+**Load generator.** `chess_load` plays random games through two clients per
+slot and reports moves/s and latency percentiles:
+
+```bash
+$B/chess_load --port 7878 --games 32 --duration 20
+```
+
+The numbers for the reference machine are in `docs/labs/track12-ops.md`.
+For drills (a slow database, an engine crash loop, dropped connections) see
+`docs/ops/drills.md`.
+
+**Monitoring stack (Docker).** `deploy/compose.yaml` runs the server image
+from `docker/server.Dockerfile` (track 11) with Prometheus (alerts from
+`docs/ops/slo.md`) and Grafana (a provisioned dashboard):
+
+```bash
+docker compose -f deploy/compose.yaml up -d --build
+docker compose -f deploy/compose.yaml ps        # chess_server becomes "healthy"
+```
+
+Prometheus is on http://localhost:9090 and Grafana on http://localhost:3000.
+`deploy/rollback.sh` shows a readiness-gated deploy with automatic rollback;
+see `deploy/README.md`.
+
+## 7. Not verified yet: please check these first
 
 These parts were written and reviewed, but the reference machines could not
 run them. Check them first on a machine that can:
@@ -141,3 +183,7 @@ run them. Check them first on a machine that can:
    is installed.
 6. **perf and rr on WSL**: the profiling and record/replay labs. WSL kernels
    often lack the perf events they need, so check on native Linux if they fail.
+7. **The track 12 monitoring stack**: section 6's `docker compose -f deploy/compose.yaml up -d --build`.
+   Check that Prometheus shows the `chess_server` target as up, the Grafana
+   dashboard has data under `chess_load`, and that `deploy/rollback.sh`
+   rolls a bad version back. None of `deploy/` has run yet.

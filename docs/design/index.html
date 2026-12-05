@@ -1,0 +1,1840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChessCpp system design</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Same visual language as docs/guide/index.html: white paper, ink, walnut and light-square fields, one blue for the path under study. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#14110e);--ink:light-dark(#17130f,#efe8de);--muted:light-dark(#5b5249,#b5aa9c);--wood:light-dark(#7a5232,#c89a6a);--sq:light-dark(#f3e3c6,#2c2219);--sq2:light-dark(#e6cfa6,#3b2d20);--line:light-dark(#ddd2c2,#3a322a);--acc:light-dark(#1f5fbf,#86b4ff);--ok:light-dark(#1d7a46,#6fd39a);--card:light-dark(#fbf7f1,#1b1712)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,52px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,5vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;letter-spacing:-.015em;margin:0 0 14px;text-wrap:balance}
+h3{font-size:19px;line-height:1.25;margin:22px 0 8px}
+h4{font-size:15.5px;margin:14px 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+ul{margin:0 0 12px;padding-left:20px;max-width:78ch}
+li{margin:3px 0}
+a{color:var(--acc)}
+code,pre{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:14px}
+code{overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:0 0 12px;line-height:1.5}
+pre code{overflow-wrap:normal}
+.lede{font-size:18px;max-width:68ch}
+.top{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px;align-items:start;margin-bottom:22px}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:14px}
+.facts div{background:var(--bg);padding:12px 14px}
+.facts b{display:block;font-size:26px;line-height:1.1;color:var(--wood)}
+.facts span{font-size:13px;color:var(--muted)}
+figure{margin:0 0 8px}
+.dia{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.dia svg{display:block;width:100%;min-width:760px;height:auto}
+figcaption{font-size:14px;color:var(--muted);margin-top:8px;max-width:90ch}
+nav.scroll{position:static;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px)}
+nav.scroll a{flex:none;text-decoration:none;color:var(--ink);font-size:14px;padding:8px 12px;border-radius:6px;border:1px solid var(--line);min-height:40px;display:flex;align-items:center}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--wood);outline:none}
+@media(min-width:901px){nav.scroll{position:sticky;top:0}}
+.alt{background:var(--sq)}
+.alt .dia,.alt pre{background:var(--bg)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600}
+td code,th code{font-size:13.5px}
+ol.flow{list-style:none;margin:0;padding:0;counter-reset:s}
+ol.flow li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--line);margin:0}
+ol.flow li::before{content:counter(s);width:32px;height:32px;border-radius:4px;background:var(--wood);color:var(--bg);display:grid;place-items:center;font-weight:600;font-size:14px}
+ol.flow b{display:block}
+ol.flow small{color:var(--muted);font-size:14px}
+.pill{display:inline-block;font-size:13px;line-height:1.5;padding:1px 8px;border-radius:4px;white-space:nowrap}
+.pill.ex{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.pill.df{background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc)}
+.pill.uv{background:var(--sq2);color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:14px;color:var(--muted);margin:0 0 16px}
+.src{font-size:13px;color:var(--muted);margin:8px 0 22px;max-width:none}
+.src code{font-size:13px}
+.notice{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:12px 16px;margin:12px 0 30px}
+.alt .notice{background:var(--bg)}
+.notice h4{margin:0 0 6px}
+.notice ul{margin:0}
+.callout{border:1.5px solid var(--acc);border-radius:8px;padding:16px 18px;margin:20px 0 0;background:var(--bg)}
+.callout h3{margin-top:0}
+.badge{font:500 13px "IBM Plex Mono",monospace;border:1px solid var(--line);border-radius:4px;padding:1px 6px;white-space:nowrap}
+details.card{border:1px solid var(--line);border-radius:8px;background:var(--bg);margin:0 0 10px}
+details.card>summary{cursor:pointer;padding:10px 14px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;list-style:none;min-height:46px}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::before{content:"+";font:600 16px "IBM Plex Mono",monospace;color:var(--wood);width:14px}
+details.card[open]>summary::before{content:"\2212"}
+details.card>summary b{font-size:17px}
+details.card>summary .what{flex-basis:100%;color:var(--muted);font-size:14.5px;padding-left:26px}
+details.card[open]>summary .what{display:none}
+.cbody{padding:2px 16px 16px}
+dl.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 18px;margin:0 0 12px}
+dl.kv dt{font-weight:600;color:var(--muted);font-size:14px;padding-top:2px}
+dl.kv dd{margin:0}
+dl.kv ul{margin:0;padding-left:18px}
+.adrs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.adr{border:1px solid var(--line);border-radius:8px;padding:14px 16px;background:var(--bg)}
+.adr h3{margin:0 0 8px;font-size:17px}
+.adr dl.kv{grid-template-columns:110px minmax(0,1fr)}
+.qa details{border-top:1px solid var(--line);padding:4px 0}
+.qa summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:40px}
+.qa details p{margin-left:2px}
+.copy{display:block;font:500 13px "IBM Plex Sans",sans-serif;min-height:36px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;margin:-4px -6px 8px auto}
+.copy:focus-visible{outline:2px solid var(--acc)}
+.mono{font-family:"IBM Plex Mono",monospace;font-size:14px}
+.yes{color:var(--ok);font-weight:600}
+.no{color:var(--muted)}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+footer{font-size:14px;color:var(--muted)}
+@media(max-width:900px){.top,.two,.grid3{grid-template-columns:minmax(0,1fr)}.adrs{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){body{font-size:16px}.facts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.facts b{font-size:21px}.facts div:last-child:nth-child(odd){grid-column:1/-1}table{font-size:14px}th,td{padding:6px 4px}dl.kv,.adr dl.kv{grid-template-columns:minmax(0,1fr);gap:2px}dl.kv dd{margin-bottom:8px}
+.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:10px;border:0;padding:3px 0}.stack td>span.v{min-width:0;overflow-wrap:anywhere}.stack td::before{content:attr(data-l);color:var(--muted);font-size:13px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker>
+<marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker>
+</defs>
+</svg>
+
+<header class="band">
+<div class="wrap">
+<div class="top">
+<div>
+<h1>ChessCpp system design</h1>
+<p class="lede">A Qt chess app with a Stockfish coach, grown into a C++23 systems stack: a crash-tolerant engine client, our own multi-threaded engine, an online game server, a Linux analysis daemon and a game database, each built and tested in its own course track.</p>
+<div class="legend" aria-label="Status legend"><span>Status:</span><span class="pill ex">exists</span> built and tested in the repo <span class="pill df">default</span> what runs unless you choose otherwise <span class="pill uv">unverified</span> code or config exists but has never run on a reference machine</div>
+<p style="font-size:14px;color:var(--muted)">Every number on this page is a measurement from <code>docs/labs/</code> or a constant from the code, with its source under the block. Derived figures are marked "derived"; guesses are marked "assumption".</p>
+</div>
+<div>
+<div class="facts" aria-label="At a glance">
+<div><b>605</b><span>tests on Linux (522 on Windows)</span></div>
+<div><b>~0.9 M</b><span>nodes/s, own engine, 1 thread</span></div>
+<div><b>61/9/30</b><span>W/D/L vs Stockfish skill 3</span></div>
+</div>
+<h2 style="font-size:20px;margin-top:8px">How to present this in 45 minutes</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Minutes</th><th>What to draw</th><th>Section</th></tr></thead>
+<tbody>
+<tr><td>0–3</td><td>Clarifying questions; the assumptions table</td><td><a href="#scope">§1</a></td></tr>
+<tr><td>3–7</td><td>F1..F10, N1..N12 with their numbers</td><td><a href="#req">§2</a></td></tr>
+<tr><td>7–10</td><td>Back-of-envelope: nodes/s, TT size, threads</td><td><a href="#est">§3</a></td></tr>
+<tr><td>10–14</td><td>Context: app, Stockfish, server, daemon, DB</td><td><a href="#context">§4</a></td></tr>
+<tr><td>14–20</td><td>Layered targets: ui → app → engine → core</td><td><a href="#arch">§5</a></td></tr>
+<tr><td>20–28</td><td>One move end to end, then the thread map</td><td><a href="#flows">§11</a>, <a href="#threads">§12</a></td></tr>
+<tr><td>28–32</td><td>GameController state machine</td><td><a href="#states">§10</a></td></tr>
+<tr><td>32–38</td><td>Deep dive: lock-free TT + Lazy SMP</td><td><a href="#data">§9</a>, <a href="#flows">§11</a></td></tr>
+<tr><td>38–42</td><td>Failure modes and what proves them</td><td><a href="#fmea">§14</a></td></tr>
+<tr><td>42–45</td><td>Decisions, then what's next</td><td><a href="#adr">§17</a>, <a href="#evolution">§18</a></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#scope">§1 Scope</a><a href="#req">§2 Requirements</a><a href="#est">§3 Estimates</a><a href="#context">§4 Context</a><a href="#arch">§5 Architecture</a><a href="#components">§6 Components</a><a href="#patterns">§7 Patterns</a><a href="#interfaces">§8 Interfaces</a><a href="#data">§9 Data model</a><a href="#states">§10 State machines</a><a href="#flows">§11 Key flows</a><a href="#threads">§12 Threading</a><a href="#perf">§13 Budgets</a><a href="#fmea">§14 Failure modes</a><a href="#security">§15 Security</a><a href="#verify">§16 Verification</a><a href="#adr">§17 Decisions</a><a href="#evolution">§18 Evolution</a><a href="#interview">§19 Interview</a>
+</nav>
+
+<section class="band" id="scope">
+<div class="wrap">
+<h2>§1 Problem and scope</h2>
+<p>Build a desktop chess app that plays and coaches against a strong engine, then grow it into a stack that exercises every layer of C++ systems work: processes and threads, coroutines, Linux services, networking, persistence, a search engine of our own, SIMD and security. Each piece must be small enough for a learner to rebuild from a starter until its tests pass.</p>
+<h3>Clarifying questions and the assumptions they lead to</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Question</th><th>Assumption</th><th>Consequence for the design</th></tr></thead>
+<tbody>
+<tr><td>Who plays whom?</td><td>One human against an engine on the desktop; two humans through <code>chess_server</code> online.</td><td>The opponent is an <code>IEngine</code>; the online opponent is one too (<code>OnlineGameController</code>).</td></tr>
+<tr><td>Which platforms?</td><td>Windows (MSVC 19.34) and Ubuntu 24.04 (GCC 14). The daemon, sandbox and gRPC service are Linux only.</td><td>OS code behind pimpl (<code>ChildProcess</code>); optional targets skip cleanly.</td></tr>
+<tr><td>Which engine?</td><td>Stockfish if installed, as a separate program; otherwise our own engine.</td><td>A pipe protocol (UCI) and a fallback (<code>ownStandIn()</code>).</td></tr>
+<tr><td>Is the engine trusted?</td><td>No. It is a large program we did not write.</td><td>Separate process, bounded parsing of its output, deadlines, restart, a seccomp sandbox on Linux.</td></tr>
+<tr><td>Is the network trusted?</td><td>No.</td><td>TLS listener; frame and head limits; the plain port binds 127.0.0.1 by default.</td></tr>
+<tr><td>How many players?</td><td>Measured with <code>chess_load</code> (track 12 ops, WSL2, one server core): about 5,500 moves/s; p99 under 50 ms up to 64 concurrent games, 88 ms at 128. Planning figure: about 30k human-paced games per core, limited in practice by SQLite commits on the I/O thread.</td><td>One <code>GameService</code> behind one mutex; per-connection limits rather than global ones.</td></tr>
+<tr><td>Where do games live?</td><td>A SQLite file per app and per server; PostgreSQL as an optional backend.</td><td>A <code>GameRepository</code> interface with one contract test for both.</td></tr>
+<tr><td>Who maintains it?</td><td>A learner, track by track.</td><td>Libraries per area, dependencies pointing one way, tests labelled by track.</td></tr>
+</tbody>
+</table>
+</div>
+<h3>Out of scope</h3>
+<ul>
+<li>ROS 2, DDS, MQTT and robot sync: a separate robotics project.</li>
+<li>Production operations (track 12 part 2, <code>src/ops</code>): JSON logs, Prometheus metrics, traces, SLOs, load tests and incident drills are on <code>main</code>; the Docker/Prometheus/Grafana deployment in <code>deploy/</code> is <span class="pill uv">unverified</span>.</li>
+<li>Horizontal scaling of <code>chess_server</code>; per-IP and total connection caps (open items in the threat model).</li>
+<li>A Windows engine sandbox (open item: AppContainer or a restricted token plus a job object).</li>
+<li>Track 13 (variants, practice goals, handicap play) is being built on a branch.</li>
+</ul>
+<p class="src">Source: <code>ROADMAP.md</code>, <code>course/README.md</code>, <code>docs/security/threat-model.md</code> §3.2 and §5, <code>src/ui/main.cpp</code>, <code>src/net/server.hpp</code></p>
+</div>
+</section>
+
+<section class="band alt" id="req">
+<div class="wrap">
+<h2>§2 Requirements</h2>
+<div class="two">
+<div>
+<h3 style="margin-top:0">Functional</h3>
+<div class="scroll">
+<table>
+<thead><tr><th>ID</th><th>The system lets a user…</th></tr></thead>
+<tbody>
+<tr><td><b>F1</b></td><td>play legal chess against Stockfish or our engine, at 11 levels (50 ms to 1500 ms per move)</td></tr>
+<tr><td><b>F2</b></td><td>get every move graded by a coach, ask for hints, offer a draw</td></tr>
+<tr><td><b>F3</b></td><td>undo and redo, pause and resume, play with clocks and increments; lose on time</td></tr>
+<tr><td><b>F4</b></td><td>study lessons and set up positions in an editor</td></tr>
+<tr><td><b>F5</b></td><td>keep every finished game, replay it, import and export PGN; the coach's analysis is cached</td></tr>
+<tr><td><b>F6</b></td><td>register, log in, challenge or be matched, play online; others spectate over WebSocket; REST history</td></tr>
+<tr><td><b>F7</b></td><td>load our engine in any UCI GUI (<code>chesscpp_engine</code>), with threads and PeSTO or NNUE evaluation</td></tr>
+<tr><td><b>F8</b></td><td>ask a local daemon to analyze, look up the book, evaluate or annotate (<code>chess_analyzerd</code>)</td></tr>
+<tr><td><b>F9</b></td><td>run engine-vs-engine matches with Elo and SPRT (<code>chess_match</code>)</td></tr>
+<tr><td><b>F10</b></td><td>train the evaluation network in Python against the C++ code (<code>import chesscpp</code>)</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div>
+<h3 style="margin-top:0">Non-functional, with numbers</h3>
+<div class="scroll">
+<table>
+<thead><tr><th>ID</th><th>Requirement</th><th>Bound</th></tr></thead>
+<tbody>
+<tr><td><b>N1</b></td><td>Legal moves are exactly right</td><td>perft equals published counts</td></tr>
+<tr><td><b>N2</b></td><td>The UI thread never blocks on an engine or the network</td><td>callbacks only post</td></tr>
+<tr><td><b>N3</b></td><td>Engine reply time</td><td>level movetime, at least 450 ms shown</td></tr>
+<tr><td><b>N4</b></td><td>A crashed or hung engine is replaced</td><td>movetime + 5 s, then <code>stop</code> + 2 s</td></tr>
+<tr><td><b>N5</b></td><td>No allocations in the move generator</td><td>0 per perft node</td></tr>
+<tr><td><b>N6</b></td><td>Hostile input is bounded</td><td>frame 64 KiB, JSON depth 8, 64 head lines, UCI line 64 KiB, daemon line 8 KiB</td></tr>
+<tr><td><b>N7</b></td><td>One client cannot hurt the others</td><td>50 req/s, burst 100; send queue 256; idle 60 s</td></tr>
+<tr><td><b>N8</b></td><td>Single-threaded search is deterministic</td><td>bench depth 8 = 1,138,925 nodes</td></tr>
+<tr><td><b>N9</b></td><td>A finished game is stored whole and announced</td><td>one transaction; at-least-once event</td></tr>
+<tr><td><b>N10</b></td><td>Portable</td><td>605 tests Linux, 522 Windows</td></tr>
+<tr><td><b>N11</b></td><td>Releases can be verified</td><td>.deb identical byte for byte</td></tr>
+<tr><td><b>N12</b></td><td>Every search feature earns its place</td><td>SPRT H1 or kept as a lab</td></tr>
+</tbody>
+</table>
+</div>
+<p style="font-size:14px;color:var(--muted)">SLOs are in <code>docs/ops/slo.md</code>: move latency p99 under 50 ms, with burn-rate alerts in <code>deploy/prometheus/alerts.yml</code>. A slow-database drill (<code>docs/ops/postmortems/2026-12-05-slow-db-drill.md</code>) showed the latency SLI times only the handler, not queueing, so the page would not have fired.</p>
+</div>
+</div>
+<p class="src">Source: <code>src/app/levels.hpp</code>, <code>src/app/game_controller.hpp</code> (<code>min_engine_delay{450}</code>), <code>src/engine/uci_engine.cpp</code> (<code>search_margin</code>, 2000 ms after stop), <code>src/net/frame.hpp</code>, <code>src/net/server.hpp</code>, <code>docs/security/threat-model.md</code>, <code>docs/labs/track02.md</code>, <code>track09.md</code>, <code>track11.md</code>, test <code>Allocations.PerftAllocatesNothingPerNode</code></p>
+</div>
+</section>
+
+<section class="band" id="est">
+<div class="wrap two">
+<div>
+<h2>§3 Estimates</h2>
+<p>The back-of-envelope figures an interviewer expects, each from a measurement or a constant. Lines marked "derived" are arithmetic on those.</p>
+<ul>
+<li><b>Search budget per move</b> is set by the level: 50 ms gives about 45 k nodes, 1500 ms about 1.35 M (derived).</li>
+<li><b>The default table fills in one long move.</b> 16 MB is 262,144 buckets, about 1 M slots; a 1.5 s search visits more nodes than that, so replacement by depth and age matters (derived).</li>
+<li><b>Threads.</b> With Stockfish the app runs 1 UI thread, 6 engine threads and 3 child processes, plus our engine's threads when it plays.</li>
+</ul>
+<p class="src">Source: <code>docs/labs/track09.md</code> (bench, NNUE vs PeSTO speed), <code>docs/labs/track10.md</code>, <code>docs/labs/track02.md</code>, <code>docs/labs/track08.md</code>, <code>src/search/tt.hpp</code>, <code>src/nnue/network.hpp</code>, <code>src/ui/main.cpp</code></p>
+</div>
+<div>
+<pre><button class="copy" data-c="est-pre">Copy</button><code id="est-pre">SEARCH  (own engine, 1 thread, PeSTO)
+  speed               ~0.9 M nodes/s     bench: 1,138,925 nodes, depth 8
+  with NNUE           ~0.6 M nodes/s     vs ~0.93 M with PeSTO
+  8 threads           2.52 M nodes/s     Kiwipete, time to depth 12: 2.0x
+  per move  50 ms  -> ~45 k nodes        (derived: 0.9 M x 0.05 s)
+  per move 1500 ms -> ~1.35 M nodes      (derived)
+  perft (bulk)        16.7 M nodes/s     perft(5) start in 0.29 s
+
+TRANSPOSITION TABLE
+  bucket  = 64 B = one cache line = 4 slots x (check u64 + data u64)
+  default = 16 MB / 64 B = 262,144 buckets = 1,048,576 slots   (derived)
+  rule    : bucket_count = bit_floor(hash_mb * 2^20 / 64)
+
+NNUE  768 -> 2x256 -> 32 -> 1, quantized
+  file    = 28 B header + 410,276 B payload  ~ 400 KB             (derived)
+  accumulator per ply = 2 x 256 x i16 = 1 KiB                     (derived)
+  incremental eval: 1,350 ns AVX2 vs 8,789 ns scalar (Windows)
+
+MEMORY LAYOUT
+  Position 160 B   Move 12 B   PackedMove 2 B   MoveList 3,080 B (256 moves)
+
+WIRE  (same messages, from docs/guide)
+  binary 435 B   Protobuf 532 B   JSON 1345 B
+  frame <= 64 KiB; send queue <= 256 messages per connection
+
+THREADS IN THE RUNNING APP (Stockfish found)
+  1 UI + 3 UciEngine x (worker + reader) = 7 threads, 3 child processes
+  + own engine as opponent: 1 worker + (own_threads - 1) helpers, 1..64
+  + online play: net_ jthread + ChessClient io thread = 2
+  no Stockfish: coach and analyst are OwnEngines with 2 threads each</code></pre>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="context">
+<div class="wrap">
+<h2>§4 Context</h2>
+<p>Four programs of ours, three outside programs and two kinds of storage. The blue path is the one every desktop move crosses: our process talking to another process over a pipe.</p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 580" role="img" aria-label="Context diagram. Inside the ChessCpp boundary: the desktop app, chess_server, chess_analyzerd and chesscpp_engine. Outside: the player, other players and browsers, local command-line users and UCI GUIs on the left; Stockfish processes, the game databases and Python training on the right." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<rect x="290" y="20" width="340" height="540" rx="10" fill="none" stroke="currentColor" stroke-dasharray="6 5"/>
+<text x="304" y="40" font-size="13" font-weight="600" fill="currentColor">ChessCpp (this repository)</text>
+<g font-size="12.5" fill="currentColor">
+<rect x="310" y="50" width="300" height="100" rx="8" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/>
+<text x="326" y="74" font-weight="600" font-size="14">ChessCpp desktop app (Qt 6)</text>
+<text x="326" y="96">ui → app → engine → core</text>
+<text x="326" y="116" opacity=".72">our engine runs inside it as a fallback</text>
+<text x="326" y="136" opacity=".72">Windows and Linux</text>
+<rect x="310" y="200" width="300" height="90" rx="8" fill="var(--bg)" stroke="currentColor"/>
+<text x="326" y="224" font-weight="600" font-size="14">chess_server</text>
+<text x="326" y="246">Asio coroutines · TLS · REST · WebSocket</text>
+<text x="326" y="266" opacity=".72">GameService, one mutex, rate limits</text>
+<rect x="310" y="340" width="300" height="80" rx="8" fill="var(--bg)" stroke="currentColor"/>
+<text x="326" y="364" font-weight="600" font-size="14">chess_analyzerd (Linux only)</text>
+<text x="326" y="386">epoll loop · C-ABI plugins · mmap book</text>
+<text x="326" y="406" opacity=".72">systemd socket activation, supervisor</text>
+<rect x="310" y="470" width="300" height="70" rx="8" fill="var(--bg)" stroke="currentColor"/>
+<text x="326" y="494" font-weight="600" font-size="14">chesscpp_engine</text>
+<text x="326" y="516">our search as a UCI program</text>
+<rect x="20" y="75" width="140" height="50" rx="8" fill="var(--card)" stroke="currentColor"/>
+<text x="34" y="97" font-weight="600">Player</text><text x="34" y="115" opacity=".72">at the desktop</text>
+<rect x="20" y="215" width="140" height="60" rx="8" fill="var(--card)" stroke="currentColor"/>
+<text x="34" y="237" font-weight="600">Other players</text><text x="34" y="255" opacity=".72">clients, browsers</text>
+<rect x="20" y="350" width="140" height="60" rx="8" fill="var(--card)" stroke="currentColor"/>
+<text x="34" y="372" font-weight="600">Local users</text><text x="34" y="390" opacity=".72">chess_analyze, socat</text>
+<rect x="20" y="475" width="140" height="60" rx="8" fill="var(--card)" stroke="currentColor"/>
+<text x="34" y="497" font-weight="600">Any UCI GUI</text><text x="34" y="515" opacity=".72">loads our engine</text>
+<rect x="800" y="55" width="180" height="90" rx="8" fill="var(--card)" stroke="var(--acc)" stroke-width="1.5"/>
+<text x="814" y="78" font-weight="600">Stockfish × 3</text><text x="814" y="98">child processes</text><text x="814" y="116" opacity=".72">player, coach, analyst</text><text x="814" y="134" opacity=".72">separate address space</text>
+<rect x="800" y="200" width="180" height="90" rx="8" fill="var(--card)" stroke="currentColor"/>
+<text x="814" y="223" font-weight="600">Game databases</text><text x="814" y="243">SQLite files</text><text x="814" y="261" opacity=".72">PostgreSQL optional</text><text x="814" y="279" opacity=".72">(never run live)</text>
+<rect x="800" y="340" width="180" height="80" rx="8" fill="var(--card)" stroke="currentColor"/>
+<text x="814" y="363" font-weight="600">Stockfish</text><text x="814" y="383">the daemon's engine</text><text x="814" y="401" opacity=".72">optional seccomp sandbox</text>
+<rect x="800" y="470" width="180" height="70" rx="8" fill="var(--card)" stroke="currentColor"/>
+<text x="814" y="493" font-weight="600">Python training</text><text x="814" y="513" opacity=".72">pybind11 · NumPy</text>
+</g>
+<g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah)">
+<line x1="160" y1="100" x2="308" y2="100"/>
+<line x1="160" y1="245" x2="308" y2="245"/>
+<line x1="160" y1="380" x2="308" y2="380"/>
+<line x1="160" y1="505" x2="308" y2="505"/>
+<line x1="460" y1="150" x2="460" y2="198"/>
+<polyline points="610,130 700,130 700,215 798,215"/>
+<line x1="610" y1="265" x2="798" y2="265"/>
+<line x1="610" y1="380" x2="798" y2="380"/>
+<line x1="800" y1="505" x2="612" y2="505"/>
+</g>
+<line x1="610" y1="85" x2="798" y2="85" stroke="var(--acc)" stroke-width="2" marker-end="url(#ahb)"/>
+<g font-size="12" fill="currentColor">
+<text x="170" y="92">mouse, keyboard</text>
+<text x="170" y="237">TCP/TLS, WebSocket</text>
+<text x="170" y="372">Unix socket, text</text>
+<text x="170" y="497">spawns; UCI stdio</text>
+<text x="468" y="180">frames over TCP or TLS</text>
+<text x="708" y="180">games, analysis</text>
+<text x="640" y="257">finished games, outbox</text>
+<text x="640" y="372">pipes, sandboxed</text>
+<text x="640" y="497">network file (.nnue)</text>
+</g>
+<text x="640" y="77" font-size="12" font-weight="600" fill="var(--acc)">UCI text over pipes</text>
+</svg>
+</div>
+<figcaption>The system and its neighbours. Stockfish always runs as a separate process, never in our address space. The network file that Python writes is also what the app's own engine loads when NNUE evaluation is switched on.</figcaption>
+</figure>
+<p class="src">Source: <code>docs/security/threat-model.md</code> §1, <code>src/ui/main.cpp</code>, <code>apps/</code>, <code>src/daemon/server.hpp</code>, <code>python/nnue_train.py</code>, <code>data/nnue/chesscpp-768.nnue</code></p>
+</div>
+</section>
+
+<section class="band" id="arch">
+<div class="wrap">
+<h2>§5 Architecture and deployment</h2>
+<p>Every area is its own CMake library. Dependencies point one way: the desktop stack is <code>ui → app → engine → core</code>, and <code>chess_core</code> and <code>chess_security</code> depend on nothing of ours. Only <code>src/ui</code> includes Qt. A target whose third-party library is missing is skipped with a CMake message, so the core always builds.</p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 580" role="img" aria-label="Library dependency graph. chess_ui links chess_app, chess_app_games, chess_app_online and chess_own_engine. chess_app links chess_engine. chess_net links chess_storage, chess_asio_engine and privately chess_tls. chess_own_engine links chess_search and chess_engine; chess_search links chess_nnue. chess_engine links chess_core and chess_security." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="12.5" fill="currentColor" text-anchor="middle">
+<rect x="430" y="20" width="140" height="34" rx="6" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="500" y="42" font-weight="600">chess_ui</text>
+<rect x="230" y="100" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor" stroke-dasharray="5 4"/><text x="300" y="122">chess_app_games</text>
+<rect x="550" y="100" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor" stroke-dasharray="5 4"/><text x="620" y="122">chess_app_online</text>
+<rect x="80" y="180" width="140" height="34" rx="6" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="150" y="202" font-weight="600">chess_app</text>
+<rect x="550" y="180" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor" stroke-dasharray="5 4"/><text x="620" y="202">chess_net</text>
+<rect x="780" y="180" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="850" y="202">chess_own_engine</text>
+<rect x="310" y="260" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor" stroke-dasharray="5 4"/><text x="380" y="282">chess_storage</text>
+<rect x="510" y="260" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor" stroke-dasharray="5 4"/><text x="580" y="282">chess_asio_engine</text>
+<rect x="780" y="260" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="850" y="282">chess_search</text>
+<rect x="80" y="340" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="150" y="362">chess_match_lib</text>
+<rect x="230" y="340" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor" stroke-dasharray="5 4"/><text x="300" y="362">chess_daemon</text>
+<rect x="510" y="340" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="580" y="362">chess_async</text>
+<rect x="670" y="340" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor" stroke-dasharray="5 4"/><text x="740" y="362">chess_tls</text>
+<rect x="830" y="340" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="900" y="362">chess_nnue</text>
+<rect x="430" y="420" width="140" height="34" rx="6" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="500" y="442" font-weight="600">chess_engine</text>
+<rect x="310" y="500" width="140" height="34" rx="6" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="380" y="522" font-weight="600">chess_core</text>
+<rect x="550" y="500" width="140" height="34" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="620" y="522">chess_security</text>
+</g>
+<g stroke="currentColor" stroke-width="1.2" fill="none" marker-end="url(#ah)">
+<line x1="470" y1="54" x2="335" y2="99"/>
+<line x1="530" y1="54" x2="600" y2="99"/>
+<polyline points="570,37 850,37 850,178"/>
+<line x1="250" y1="134" x2="192" y2="179"/>
+<line x1="330" y1="134" x2="373" y2="258"/>
+<line x1="560" y1="134" x2="222" y2="194"/>
+<line x1="620" y1="134" x2="620" y2="178"/>
+<line x1="550" y1="214" x2="452" y2="264"/>
+<line x1="600" y1="214" x2="590" y2="258"/>
+<line x1="660" y1="214" x2="730" y2="338"/>
+<line x1="850" y1="214" x2="850" y2="258"/>
+<polyline points="920,197 985,197 985,437 572,437"/>
+<line x1="870" y1="294" x2="890" y2="338"/>
+<line x1="580" y1="294" x2="580" y2="338"/>
+<line x1="560" y1="374" x2="532" y2="418"/>
+<line x1="220" y1="374" x2="428" y2="430"/>
+<line x1="350" y1="374" x2="440" y2="418"/>
+<line x1="400" y1="294" x2="400" y2="498"/>
+<polyline points="900,374 900,560 380,560 380,536"/>
+<line x1="740" y1="374" x2="652" y2="498"/>
+<line x1="530" y1="454" x2="582" y2="498"/>
+</g>
+<g stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#ahb)">
+<polyline points="430,37 150,37 150,178"/>
+<polyline points="80,197 40,197 40,437 428,437"/>
+<line x1="470" y1="454" x2="422" y2="498"/>
+</g>
+<g font-size="12" fill="currentColor">
+<text x="628" y="162">private</text>
+<text x="716" y="302">private</text>
+<line x1="20" y1="514" x2="62" y2="514" stroke="currentColor" stroke-width="1.2" marker-end="url(#ah)"/>
+<text x="70" y="518">links to (target_link_libraries)</text>
+<rect x="20" y="532" width="42" height="18" rx="4" fill="none" stroke="currentColor" stroke-dasharray="5 4"/>
+<text x="70" y="546">optional: needs a third-party library</text>
+</g>
+<text x="160" y="30" font-size="12" font-weight="600" fill="var(--acc)">desktop stack</text>
+</svg>
+</div>
+<figcaption>The real target graph from the CMake files, with transitive edges left out (for example <code>chess_net → chess_core</code> also holds). The blue path is the desktop stack. Not drawn: <code>chess_warnings</code>, <code>chess_version</code>, <code>chess_storage_pg</code>, the Protobuf and gRPC targets, <code>chess_nnue_cuda</code>, <code>chesscpp_python</code> (links <code>chess_nnue</code>) and the two C plugins.</figcaption>
+</figure>
+<p class="src">Source: the <code>CMakeLists.txt</code> of each <code>src/*</code> folder; <code>docs/architecture.md</code> "Dependencies point inward only"</p>
+
+<div class="two">
+<div>
+<h3>What runs where</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Deployable</th><th>Runs on</th><th>Contains</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td><code>ChessCpp</code> (exe <code>chesscpp</code>)</td><td>Windows, Linux desktop</td><td><code>chess_ui</code>, <code>chess_own_engine</code>; spawns 3 Stockfish</td><td><span class="pill ex">exists</span></td></tr>
+<tr><td><code>chess_server</code>, <code>chess_client</code></td><td>any host with Asio and OpenSSL</td><td><code>chess_net</code>; SQLite via <code>--db</code></td><td><span class="pill ex">exists</span></td></tr>
+<tr><td><code>chess_analyzerd</code></td><td>Linux, foreground under systemd</td><td><code>chess_daemon</code>; Stockfish or plugins</td><td><span class="pill ex">exists</span></td></tr>
+<tr><td><code>chess_analysis_grpc</code></td><td>Linux (no gRPC build on this MSVC)</td><td><code>AnalysisService</code> over Stockfish</td><td><span class="pill ex">exists</span></td></tr>
+<tr><td><code>chesscpp_engine</code></td><td>any UCI GUI</td><td><code>search::UciServer</code>, <code>bench</code></td><td><span class="pill ex">exists</span></td></tr>
+<tr><td><code>chess_db</code>, <code>chess_match</code>, <code>chess_perft</code></td><td>command line</td><td>storage CLI; SPRT matches; perft</td><td><span class="pill ex">exists</span></td></tr>
+<tr><td>.deb package</td><td>Ubuntu 24.04</td><td>daemon, plugins, book, systemd units</td><td><span class="pill ex">exists</span> reproducible</td></tr>
+<tr><td>Docker images, <code>compose.yaml</code></td><td>Linux containers</td><td><code>server.Dockerfile</code>, <code>analyzerd.Dockerfile</code></td><td><span class="pill uv">unverified</span></td></tr>
+<tr><td>PostgreSQL backend</td><td>server via <code>chess_db --pg</code></td><td><code>chess_storage_pg</code></td><td><span class="pill uv">unverified</span></td></tr>
+<tr><td>CUDA NNUE backend</td><td>Linux with nvcc</td><td><code>chess_nnue_cuda</code></td><td><span class="pill uv">unverified</span></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div>
+<h3>Layer rules</h3>
+<ul>
+<li><b><code>app</code> never includes Qt.</b> It is driven through ports: <code>IEngine</code>, <code>Executor</code>, <code>ClockSource</code>, <code>SettingsStore</code>. Qt adapters live in <code>ui</code>.</li>
+<li><b>Logic lives in libraries; <code>apps/</code> holds thin <code>main()</code>s</b> (composition roots), so tests link the same code the programs run.</li>
+<li><b>Optional areas degrade gracefully.</b> No SQLite: no Games tab. No <code>chess_net</code>: no online play. No Stockfish: our engine plays and coaches.</li>
+<li><b>Third-party types stay out of public headers.</b> <code>sqlite.hpp</code> forward-declares <code>sqlite3</code>; <code>&lt;asio.hpp&gt;</code> is behind pimpl; no <code>pqxx::</code> anywhere public.</li>
+<li><b>Two leaves.</b> <code>chess_core</code> (rules) and <code>chess_security</code> (bounded parsing, sandbox) are usable by every layer.</li>
+</ul>
+<p class="src">Source: <code>docs/architecture.md</code>, <code>docs/api-design.md</code> §1, <code>course/README.md</code> "Putting it together", <code>docs/guide/index.html</code> known gaps</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="components">
+<div class="wrap">
+<h2>§6 Components</h2>
+<p>Fifteen modules. The table is the one-line view; each card below opens to the full design: types, patterns, threads, interfaces, the fact that forces the design, what it costs, how it fails, and one real excerpt.</p>
+<div class="scroll"><table class="stack" id="comp-table"></table></div>
+<p class="src">Source: the design survey of every module (headers, top-of-file comments, CMake files), cross-checked against the files named in each card</p>
+<div id="cards"></div>
+</div>
+</section>
+
+<section class="band" id="patterns">
+<div class="wrap">
+<h2>§7 Design patterns catalogue</h2>
+<p>Only patterns the code actually uses, each with the place it lives. The ID links to the component card.</p>
+<div class="scroll"><table class="stack" id="pat-table"></table></div>
+<p class="src">Source: <code>docs/architecture.md</code> "Patterns, and why they are here", the header comments named in each row</p>
+</div>
+</section>
+
+<section class="band alt" id="interfaces">
+<div class="wrap">
+<h2>§8 Interfaces</h2>
+<p>Five seams carry the design. Each has more than one implementation, and the tests use the cheap ones.</p>
+<div class="two">
+<div>
+<h3 style="margin-top:0">IEngine: everything that can choose a move</h3>
+<pre><button class="copy" data-c="if-engine">Copy</button><code id="if-engine">class IEngine {
+public:
+    virtual ~IEngine() = default;
+    // Queues a search; `done` is called exactly once, *on an engine thread*,
+    // with the result or an error (including "cancelled").
+    virtual void search_async(SearchRequest request, SearchCallback done) = 0;
+    // Makes the running search finish early (it still reports its best move).
+    virtual void stop() = 0;
+    // Drops every queued search (their callbacks get "cancelled") and stops
+    // the running one.
+    virtual void cancel_pending() = 0;
+    std::future&lt;SearchResult&gt; search(SearchRequest request);  // built on search_async
+};
+using SearchOutcome  = std::expected&lt;SearchResult, std::string&gt;;
+using SearchCallback = std::function&lt;void(SearchOutcome)&gt;;</code></pre>
+<p class="src">Source: <code>src/engine/engine.hpp</code> (the <code>search</code> body is elided). Implementations: <code>UciEngine</code>, <code>AsioUciEngine</code>, <code>OwnEngine</code>, <code>SwitchableEngine</code>, <code>CachingEngine</code>, <code>PluginEngine</code>, the online opponent; fakes <code>FakeEngine</code>, <code>ManualEngine</code>, a gMock engine.</p>
+
+<h3>Executor: the one door between threads</h3>
+<pre><button class="copy" data-c="if-exec">Copy</button><code id="if-exec">class Executor {
+public:
+    using Task = std::function&lt;void()&gt;;
+    virtual ~Executor() = default;
+    // Runs `task` soon on the owner thread. Safe to call from any thread.
+    virtual void post(Task task) = 0;
+    // Runs `task` on the owner thread after `delay`. Safe to call from any thread.
+    virtual void post_after(std::chrono::milliseconds delay, Task task) = 0;
+};</code></pre>
+<p class="src">Source: <code>src/app/executor.hpp</code>. Implementations: <code>QtExecutor</code> (queued <code>invokeMethod</code>), <code>ManualExecutor</code> in tests.</p>
+
+<h3>Evaluator: how our search scores a position</h3>
+<pre><button class="copy" data-c="if-eval">Copy</button><code id="if-eval">class Evaluator {
+public:
+    virtual ~Evaluator() = default;
+    // Centipawns, positive = good for the side to move. Never a mate score.
+    virtual int evaluate(const Position&amp; pos) const = 0;
+    virtual std::string_view name() const = 0;
+    // A copy for another search thread.
+    virtual std::unique_ptr&lt;Evaluator&gt; clone() const = 0;
+
+    virtual void reset(const Position&amp; /*root*/) {}
+    virtual void push(const Position&amp; /*before*/, const Move&amp; /*m*/) {}
+    virtual void push_null() {}
+    virtual void pop() {}
+};</code></pre>
+<p class="src">Source: <code>src/search/evaluator.hpp</code>. Implementations: <code>PestoEvaluator</code> <span class="pill df">default</span>, <code>NnueEvaluator</code>, test fakes.</p>
+</div>
+<div>
+<h3 style="margin-top:0">GameRepository: where games live</h3>
+<pre><button class="copy" data-c="if-repo">Copy</button><code id="if-repo">class GameRepository {
+public:
+    // In ONE transaction it writes the game, every position it
+    // reached, and a "game.saved" outbox event: either all of it or none.
+    virtual Result&lt;GameId&gt; add_game(const GameRecord&amp; game) = 0;
+    virtual Result&lt;std::optional&lt;GameRecord&gt;&gt; get_game(GameId id) = 0;
+    virtual Result&lt;std::vector&lt;GameRecord&gt;&gt; list_games(int limit, int offset = 0) = 0;
+    virtual Result&lt;std::vector&lt;GameId&gt;&gt; find_games_with_position(std::string_view fen) = 0;
+    virtual Result&lt;void&gt; put_analysis(const AnalysisRecord&amp; analysis) = 0;
+    virtual Result&lt;std::optional&lt;AnalysisRecord&gt;&gt; get_analysis(std::string_view fen, int min_depth) = 0;
+    virtual Result&lt;std::vector&lt;OutboxEvent&gt;&gt; pending_events(int limit) = 0;
+    virtual Result&lt;void&gt; mark_dispatched(std::int64_t event_id) = 0;
+    virtual Result&lt;void&gt; record_failed_attempt(std::int64_t event_id) = 0;
+    virtual Result&lt;StorageStats&gt; stats() = 0;
+};
+// Result&lt;T&gt; = std::expected&lt;T, DbError{ErrorCode, message}&gt;</code></pre>
+<p class="src">Source: <code>src/storage/repository.hpp</code> (comments shortened), <code>src/storage/error.hpp</code>. Implementations: <code>SqliteRepository</code>, PostgreSQL via <code>open_postgres_repository()</code>.</p>
+
+<h3>Codec and framing: free functions, not a virtual codec</h3>
+<pre><button class="copy" data-c="if-codec">Copy</button><code id="if-codec">std::string encode_binary(const Envelope&amp; envelope);
+std::expected&lt;Envelope, std::string&gt; decode_binary(std::string_view bytes);
+std::string encode_json(const Envelope&amp; envelope);
+std::expected&lt;Envelope, std::string&gt; decode_json(std::string_view text);
+
+inline constexpr std::size_t FrameHeaderSize = 4;
+inline constexpr std::size_t DefaultMaxFrame = 64 * 1024;
+std::string encode_frame(std::string_view payload);
+class FrameDecoder {   // feed(bytes) any split; next() -&gt; optional&lt;std::string&gt;
+                       // failed(): a header announced more than max_frame
+};</code></pre>
+<p class="src">Source: <code>src/net/codec.hpp</code>, <code>src/net/frame.hpp</code> (class body summarised). Protobuf: <code>encode_protobuf</code> / <code>decode_protobuf</code> in <code>src/net/proto_codec.hpp</code>.</p>
+
+<h3>Plugin ABI: plain C, versioned by symbol name</h3>
+<pre><button class="copy" data-c="if-abi">Copy</button><code id="if-abi">#define CHESS_PLUGIN_ABI_MAJOR 1u
+#define CHESS_PLUGIN_ENTRY_SYMBOL "chess_plugin_entry_v1"
+
+typedef struct chess_plugin_v1 {
+    uint32_t abi_major;   /* CHESS_PLUGIN_ABI_MAJOR the plugin was built for */
+    uint32_t struct_size; /* sizeof(chess_plugin_v1) as the plugin saw it */
+    const char* name;
+    const char* description;
+    int32_t (*evaluate)(const char* fen);
+    size_t (*annotate)(const char* fen_before, const char* move_uci,
+                       const char* fen_after, char* out, size_t out_size);
+} chess_plugin_v1;
+
+typedef const chess_plugin_v1* (*chess_plugin_entry_fn)(uint32_t host_abi_major);</code></pre>
+<p class="src">Source: <code>src/daemon/plugin_abi.h</code> (field comments shortened)</p>
+</div>
+</div>
+
+<h3>Wire format of <code>chess_server</code></h3>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 200" role="img" aria-label="Frame layout: a 4-byte big-endian length, then a payload. The binary payload is a version byte, a type byte, a varint request id, then the message fields in declaration order." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="12.5" fill="currentColor">
+<rect x="20" y="30" width="200" height="44" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/>
+<text x="120" y="57" text-anchor="middle" font-weight="600">length: u32 big-endian</text>
+<rect x="220" y="30" width="760" height="44" fill="var(--bg)" stroke="currentColor"/>
+<text x="600" y="57" text-anchor="middle">payload: length bytes, at most 64 KiB (binary or JSON codec)</text>
+<rect x="220" y="130" width="120" height="44" fill="var(--bg)" stroke="currentColor"/><text x="280" y="157" text-anchor="middle">u8 version</text>
+<rect x="340" y="130" width="120" height="44" fill="var(--bg)" stroke="currentColor"/><text x="400" y="157" text-anchor="middle">u8 type (1..17)</text>
+<rect x="460" y="130" width="170" height="44" fill="var(--bg)" stroke="currentColor"/><text x="545" y="157" text-anchor="middle">varint request_id</text>
+<rect x="630" y="130" width="350" height="44" fill="var(--bg)" stroke="currentColor"/><text x="805" y="157" text-anchor="middle">fields in declaration order (varints, strings, lists)</text>
+<text x="20" y="20" opacity=".72">4 bytes</text>
+<text x="20" y="157" opacity=".72">binary payload</text>
+</g>
+<g stroke="currentColor" stroke-width="1.2" fill="none" stroke-dasharray="4 4">
+<line x1="220" y1="74" x2="220" y2="130"/><line x1="980" y1="74" x2="980" y2="130"/>
+</g>
+<text x="232" y="106" font-size="12" fill="currentColor">expands to</text>
+<text x="20" y="106" font-size="12" fill="var(--acc)" font-weight="600">checked before buffering</text>
+</svg>
+</div>
+<figcaption>A TCP stream has no message boundaries, so every message is a frame. The decoder compares the length with the maximum before it buffers a byte, so a header claiming 4 GB costs nothing; after that error the connection must close, because the stream cannot be resynchronised.</figcaption>
+</figure>
+<div class="two" style="margin-top:18px">
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Type</th><th>Message</th><th>Direction and meaning</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>Hello</code></td><td>client → server, first message; carries the protocol version</td></tr>
+<tr><td>2</td><td><code>Welcome</code></td><td>server → client</td></tr>
+<tr><td>3, 4</td><td><code>Register</code>, <code>Login</code></td><td>user and password (hashed with PBKDF2 on a worker pool)</td></tr>
+<tr><td>5</td><td><code>LoginOk</code></td><td>reply to Login and Resume: user, token, expiry</td></tr>
+<tr><td>6</td><td><code>Resume</code></td><td>after a reconnect: "I am still this session"</td></tr>
+<tr><td>7, 8</td><td><code>Ok</code>, <code>Error</code></td><td>empty reply; stable <code>ErrorCode</code> 1..14 plus a message</td></tr>
+<tr><td>9</td><td><code>Challenge</code></td><td>challenge a user, or matchmaking with an empty opponent; also pushed</td></tr>
+<tr><td>10</td><td><code>GameState</code></td><td>pushed at game start and after a Resume</td></tr>
+<tr><td>11</td><td><code>Move</code></td><td><code>game_id</code>, <code>uci</code>, <code>key</code>: the idempotency key</td></tr>
+<tr><td>12</td><td><code>MoveOk</code></td><td><code>ply</code>, <code>fen</code>, <code>duplicate</code></td></tr>
+<tr><td>13</td><td><code>MovePlayed</code></td><td>pushed to both players and spectators after every move</td></tr>
+<tr><td>14, 15</td><td><code>Resign</code>, <code>GameOver</code></td><td>result, reason, <code>archive_id</code> in the database</td></tr>
+<tr><td>16, 17</td><td><code>Ping</code>, <code>Pong</code></td><td>heartbeat every 15 s</td></tr>
+</tbody>
+</table>
+</div>
+<div>
+<h4 style="margin-top:0">Evolution rules</h4>
+<ul>
+<li><code>Message</code> is a <code>std::variant</code>; a <code>static_assert</code> checks that each type byte equals the variant index + 1.</li>
+<li>Messages are append-only and fields are never removed; <code>ErrorCode</code> values are never renumbered.</li>
+<li>JSON: missing fields take defaults, unknown fields are ignored, wrong types fail. Nesting deeper than 8 is refused before parsing.</li>
+<li>HTTP and WebSocket share the port: the server sniffs <code>GET</code>.</li>
+</ul>
+<h4>The UCI exchange (engine client)</h4>
+<pre><button class="copy" data-c="uci-x">Copy</button><code id="uci-x">&gt; uci                       &lt; id name ... / uciok      (10 s)
+&gt; isready                   &lt; readyok                  (10 s)
+&gt; setoption name MultiPV value 1      (cached per engine)
+&gt; isready                   &lt; readyok
+&gt; position fen &lt;fen&gt;
+&gt; go movetime 500
+                            &lt; info depth 18 score cp 34 pv e2e4 ...
+                            &lt; bestmove e2e4
+  no bestmove by movetime + 5 s:  &gt; stop, wait 2 s more,
+  then "engine: stopped responding" -&gt; kill and restart</code></pre>
+</div>
+</div>
+<p class="src">Source: <code>src/net/protocol.hpp</code>, <code>src/net/codec.hpp</code>, <code>docs/api-design.md</code> §3, <code>docs/security/threat-model.md</code> §3.6, <code>docs/labs/track08.md</code> §2 (15 s ping), <code>src/engine/uci_engine.cpp</code> (<code>launch</code>, <code>run_search</code>)</p>
+</div>
+</section>
+
+<section class="band" id="data">
+<div class="wrap">
+<h2>§9 Data model</h2>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 330" role="img" aria-label="Bit layouts. PackedMove: bits 0 to 5 from, 6 to 11 to, 12 to 15 kind. Transposition table data word: bits 0 to 15 move, 16 to 31 score, 32 to 39 depth, 40 to 41 bound, 42 to 47 age, 48 to 63 unused. A slot stores check equals key XOR data next to data; a 64-byte bucket holds four slots." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="12.5" fill="currentColor">
+<text x="20" y="24" font-weight="600" font-size="13">PackedMove, 16 bits (core/movelist.hpp)</text>
+<rect x="20" y="34" width="180" height="40" fill="var(--bg)" stroke="currentColor"/><text x="110" y="59" text-anchor="middle">from: 6</text>
+<rect x="200" y="34" width="180" height="40" fill="var(--bg)" stroke="currentColor"/><text x="290" y="59" text-anchor="middle">to: 6</text>
+<rect x="380" y="34" width="120" height="40" fill="var(--bg)" stroke="currentColor"/><text x="440" y="59" text-anchor="middle">kind: 4</text>
+<text x="20" y="90" font-size="11.5" opacity=".72">bit 0</text><text x="200" y="90" font-size="11.5" opacity=".72">6</text><text x="380" y="90" font-size="11.5" opacity=".72">12</text>
+<text x="520" y="52">kind: 0 normal, 1 double push, 2 en passant,</text>
+<text x="520" y="70">3 O-O, 4 O-O-O, 8..11 promotion to N, B, R, Q</text>
+<text x="20" y="128" font-weight="600" font-size="13">TT data word, 64 bits (search/tt.cpp)</text>
+<rect x="20" y="138" width="240" height="40" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="140" y="163" text-anchor="middle">move: from 6 · to 6 · promo 3</text>
+<rect x="260" y="138" width="240" height="40" fill="var(--bg)" stroke="currentColor"/><text x="380" y="163" text-anchor="middle">score: int16</text>
+<rect x="500" y="138" width="120" height="40" fill="var(--bg)" stroke="currentColor"/><text x="560" y="163" text-anchor="middle">depth: 8</text>
+<rect x="620" y="138" width="60" height="40" fill="var(--bg)" stroke="currentColor"/><text x="650" y="163" text-anchor="middle">bound</text>
+<rect x="680" y="138" width="90" height="40" fill="var(--bg)" stroke="currentColor"/><text x="725" y="163" text-anchor="middle">age: 6</text>
+<rect x="770" y="138" width="210" height="40" fill="var(--card)" stroke="currentColor" stroke-dasharray="4 4"/><text x="875" y="163" text-anchor="middle" opacity=".72">unused</text>
+<text x="20" y="194" font-size="11.5" opacity=".72">0</text><text x="260" y="194" font-size="11.5" opacity=".72">16</text><text x="500" y="194" font-size="11.5" opacity=".72">32</text><text x="620" y="194" font-size="11.5" opacity=".72">40</text><text x="680" y="194" font-size="11.5" opacity=".72">42</text><text x="770" y="194" font-size="11.5" opacity=".72">48</text>
+<text x="20" y="232" font-weight="600" font-size="13">Bucket = 64 bytes = one cache line (alignas(64))</text>
+<rect x="20" y="242" width="240" height="46" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="140" y="262" text-anchor="middle">slot 0</text><text x="140" y="280" text-anchor="middle" font-size="12">check = key ^ data · data</text>
+<rect x="260" y="242" width="240" height="46" fill="var(--bg)" stroke="currentColor"/><text x="380" y="262" text-anchor="middle">slot 1</text><text x="380" y="280" text-anchor="middle" font-size="12">2 × atomic&lt;u64&gt;</text>
+<rect x="500" y="242" width="240" height="46" fill="var(--bg)" stroke="currentColor"/><text x="620" y="270" text-anchor="middle">slot 2</text>
+<rect x="740" y="242" width="240" height="46" fill="var(--bg)" stroke="currentColor"/><text x="860" y="270" text-anchor="middle">slot 3</text>
+</g>
+<text x="20" y="314" font-size="12" fill="var(--acc)" font-weight="600">probe accepts a slot only if check ^ data == key: a torn pair reads as empty</text>
+</svg>
+</div>
+<figcaption>Moves are stored by the million, so they are packed. A TT probe reads one cache line. The move flag is not stored in the TT: the search uses a TT move only after finding the same from, to and promotion in its legal move list.</figcaption>
+</figure>
+<p class="src">Source: <code>src/core/movelist.hpp</code> (<code>PackedMove::pack</code>), <code>src/search/tt.hpp</code>, <code>src/search/tt.cpp</code> (bit comment, <code>static_assert(sizeof(Bucket) == 64)</code>)</p>
+
+<div class="two">
+<div>
+<h3>In-memory types</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Type</th><th>Size</th><th>Layout and why</th></tr></thead>
+<tbody>
+<tr><td><code>Position</code></td><td>160 B</td><td>board 64 × <code>Piece</code> (128 B), cached king squares, Zobrist key, side, castling, en passant, clocks. A value type: copy/make is as cheap as make/unmake (≈21 ns per move both ways).</td></tr>
+<tr><td><code>Move</code></td><td>12 B</td><td><code>int from, to</code> + two one-byte enums, padded. <code>Square</code> stays <code>int</code> for API compatibility.</td></tr>
+<tr><td><code>PackedMove</code></td><td>2 B</td><td>for TT, book and database storage</td></tr>
+<tr><td><code>MoveList</code></td><td>3,080 B</td><td>256 slots of uninitialised union storage on the stack: no heap in the generator</td></tr>
+<tr><td><code>Bitboard</code></td><td>8 B</td><td>strong type over <code>uint64_t</code>; attack tables built by <code>constexpr</code></td></tr>
+<tr><td><code>Accumulator</code></td><td>1 KiB</td><td><code>alignas(64)</code> 2 perspectives × 256 × <code>int16</code>; one frame per ply on a stack</td></tr>
+</tbody>
+</table>
+</div>
+<h3>NNUE weights file, version 1 (little-endian)</h3>
+<div class="scroll">
+<table>
+<thead><tr><th>Offset</th><th>Size</th><th>Field</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>4</td><td>magic <code>"CCNN"</code></td></tr>
+<tr><td>4</td><td>4</td><td>u32 version (1)</td></tr>
+<tr><td>8, 12, 16</td><td>4 each</td><td>u32 inputs (768), hidden (256), l1 (32)</td></tr>
+<tr><td>20</td><td>4</td><td>u32 payload size in bytes</td></tr>
+<tr><td>24</td><td>4</td><td>u32 FNV-1a checksum of the payload</td></tr>
+<tr><td>28</td><td>…</td><td><code>i16 ft_bias</code>, <code>i16 ft_weights</code>, <code>i32 l1_bias</code>, <code>i8 l1_weights</code>, <code>i32 out_bias</code>, <code>i8 out_weights</code></td></tr>
+</tbody>
+</table>
+</div>
+<p style="font-size:15px">Load errors are an enum: <code>BadMagic</code>, <code>UnsupportedVersion</code>, <code>ShapeMismatch</code>, <code>Truncated</code>, <code>TrailingBytes</code>, <code>BadChecksum</code>. <code>python/nnue_train.py</code> writes the same format.</p>
+</div>
+<div>
+<h3>SQLite schema (4 migrations)</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Table</th><th>Key</th><th>Columns and indexes</th></tr></thead>
+<tbody>
+<tr><td><code>games</code></td><td><code>id INTEGER PRIMARY KEY</code></td><td><code>white</code>, <code>black</code>, <code>result</code>, <code>start_fen</code>, <code>moves</code> (UCI, space-separated), <code>created_at</code>; <code>event</code> added by migration 4 with a default</td></tr>
+<tr><td><code>positions</code></td><td><code>(game_id, ply)</code> <code>WITHOUT ROWID</code></td><td><code>fen</code> = first four FEN fields, so transpositions match; index <code>positions_by_fen</code> (covering); <code>ON DELETE CASCADE</code></td></tr>
+<tr><td><code>analysis</code></td><td><code>(fen, depth)</code> <code>WITHOUT ROWID</code></td><td><code>score_cp</code> or <code>mate</code>, <code>best_move</code>, <code>pv</code>, <code>updated_at</code>; the key serves "deepest with depth ≥ n" with no sort</td></tr>
+<tr><td><code>outbox</code></td><td><code>id INTEGER PRIMARY KEY</code></td><td><code>topic</code>, <code>payload</code>, <code>attempts</code>, <code>dispatched_at</code>; partial index <code>outbox_pending</code> on undispatched rows only</td></tr>
+<tr><td><code>schema_migrations</code></td><td><code>version</code></td><td>one row per applied migration; a newer schema is refused</td></tr>
+<tr><td><code>processed_events</code></td><td><code>event_id</code></td><td>the idempotent consumer's dedupe table</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>With the index, the position search reads the 2,000 matching entries: about 2 ms against 24 ms for a scan of 126,000 rows.</li>
+<li>A durable commit costs about 3 ms with a rollback journal; 2,000 rows in one transaction take 0.8–4 ms. Imports therefore run in one outer transaction, each game nested as a SAVEPOINT.</li>
+<li>The JSON export has its own version: <code>"format": "chesscpp.games", "version": 1</code>.</li>
+</ul>
+</div>
+</div>
+<p class="src">Source: <code>docs/labs/track02.md</code> §2–3, <code>src/core/position.hpp</code>, <code>src/nnue/network.hpp</code>, <code>src/nnue/evaluator.hpp</code>, <code>src/storage/migrations.cpp</code>, <code>src/storage/outbox.cpp</code>, <code>docs/labs/track12.md</code> labs 1–2, <code>docs/api-design.md</code> §3</p>
+</div>
+</section>
+
+<section class="band alt" id="states">
+<div class="wrap">
+<h2>§10 State machines</h2>
+<p>The game is an explicit state enum with one transition function, <code>can_transition()</code>. <code>set_state()</code> refuses and asserts on anything else, and a test checks that every transition made during a scripted game is in the table.</p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 940 390" role="img" aria-label="GameController states: Idle, PlayerToMove, CoachAnalysing, EngineThinking and GameOver. The three running states are grouped. new_game or resume goes from Idle to the side to move; play goes from PlayerToMove or CoachAnalysing to EngineThinking; engine moved returns to PlayerToMove; hint or offer_draw goes to CoachAnalysing and analysis arrived returns. Any running state goes to Idle on pause or engine error, and to GameOver on mate, a draw rule, resignation or a flag. undo leaves GameOver; new_game leaves it for Idle." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<rect x="330" y="30" width="590" height="230" rx="10" fill="none" stroke="currentColor" stroke-dasharray="6 5"/>
+<text x="344" y="50" font-size="12.5" font-weight="600" fill="currentColor">running states</text>
+<g font-size="13" font-weight="600" fill="currentColor" text-anchor="middle">
+<rect x="20" y="120" width="140" height="44" rx="22" fill="var(--bg)" stroke="currentColor"/><text x="90" y="147">Idle</text>
+<rect x="360" y="70" width="170" height="44" rx="22" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="445" y="97">PlayerToMove</text>
+<rect x="720" y="70" width="170" height="44" rx="22" fill="var(--bg)" stroke="currentColor"/><text x="805" y="97">CoachAnalysing</text>
+<rect x="360" y="190" width="170" height="44" rx="22" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="445" y="217">EngineThinking</text>
+<rect x="560" y="320" width="170" height="44" rx="22" fill="var(--bg)" stroke="currentColor"/><text x="645" y="347">GameOver</text>
+</g>
+<g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah)">
+<line x1="530" y1="84" x2="718" y2="84"/>
+<line x1="720" y1="104" x2="532" y2="104"/>
+<polyline points="805,114 805,212 532,212"/>
+<line x1="330" y1="130" x2="162" y2="130"/>
+<line x1="160" y1="156" x2="328" y2="156"/>
+<line x1="645" y1="260" x2="645" y2="318"/>
+<line x1="600" y1="320" x2="600" y2="262"/>
+<polyline points="560,342 90,342 90,166"/>
+</g>
+<g stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#ahb)">
+<line x1="420" y1="114" x2="420" y2="188"/>
+<line x1="470" y1="190" x2="470" y2="116"/>
+</g>
+<g font-size="12" fill="currentColor">
+<text x="550" y="78">hint · offer_draw</text>
+<text x="550" y="122">analysis arrived</text>
+<text x="640" y="206">play</text>
+<text x="245" y="122" text-anchor="middle">pause · engine error</text>
+<text x="245" y="174" text-anchor="middle">new_game · resume</text>
+<text x="245" y="190" text-anchor="middle" opacity=".72">to whoever must move</text>
+<text x="655" y="294">mate · draw rule · resign · flag</text>
+<text x="592" y="294" text-anchor="end">undo</text>
+<text x="200" y="336">new_game</text>
+</g>
+<g font-size="12" font-weight="600" fill="var(--acc)">
+<text x="412" y="156" text-anchor="end">play</text>
+<text x="478" y="156">engine moved</text>
+</g>
+</svg>
+</div>
+<figcaption>Five states replace the booleans of version 1 (<code>over_</code>, <code>engine_thinking_</code>…). The blue loop is an ordinary game. Idle with a game in progress means paused; the clock is stopped in Idle and GameOver. Reviewing an old position, the editor and the lessons are deliberately not states.</figcaption>
+</figure>
+<p class="src">Source: <code>src/app/game_controller.cpp</code> (<code>can_transition</code>, <code>pause</code>, <code>on_engine_result</code>), <code>docs/architecture.md</code>, <code>docs/adr/0001-qt-free-game-controller.md</code>, tests <code>GameStateMachine.TransitionTable</code>, <code>Controller.EveryObservedTransitionIsInTheTable</code></p>
+
+<h3>Which command is accepted in which state</h3>
+<div class="scroll">
+<table>
+<thead><tr><th>Command</th><th>Idle (paused)</th><th>PlayerToMove</th><th>CoachAnalysing</th><th>EngineThinking</th><th>GameOver</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>new_game</code></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>bumps the generation; pending results go stale</td></tr>
+<tr><td><code>play(move)</code></td><td class="no">refused</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">refused</td><td class="no">refused</td><td><code>my_turn()</code> and no fallen flag</td></tr>
+<tr><td><code>hint</code>, <code>offer_draw</code></td><td class="no">no-op</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no-op</td><td class="no">no-op</td><td>asks the coach if the analysis is not cached</td></tr>
+<tr><td><code>undo</code></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>if history exists; undoes to the player's turn</td></tr>
+<tr><td><code>redo</code></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">refused</td><td>if the redo stack is not empty</td></tr>
+<tr><td><code>pause</code></td><td class="no">no-op</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no-op</td><td>cancels engine work, stops the clock</td></tr>
+<tr><td><code>resume</code></td><td class="yes">if paused</td><td class="no">no-op</td><td class="no">no-op</td><td class="no">no-op</td><td class="no">no-op</td><td>restarts the clock, enters the turn</td></tr>
+<tr><td><code>resign</code></td><td class="yes">if started</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no-op</td><td>ends with Resignation</td></tr>
+<tr><td><code>tick</code></td><td class="no">no-op</td><td class="yes">flag check</td><td class="yes">flag check</td><td class="yes">flag check</td><td class="no">no-op</td><td>called every 100 ms by the UI</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Source: guards at the top of each command in <code>src/app/game_controller.cpp</code>; <code>my_turn()</code>, <code>can_undo()</code>, <code>can_redo()</code> in <code>game_controller.hpp</code></p>
+
+<h3>Engine client lifecycle (<code>UciEngine</code>)</h3>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 290" role="img" aria-label="UciEngine lifecycle: Launching, then Ready waiting on the request queue, then Searching. bestmove returns to Ready. A passed deadline moves to Stopping, which returns to Ready on a bestmove within 2 seconds or goes to Restarting. A closed pipe also goes to Restarting, which relaunches and returns to Ready. The destructor moves Ready to Closed." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="13" font-weight="600" fill="currentColor" text-anchor="middle">
+<rect x="20" y="60" width="150" height="44" rx="22" fill="var(--bg)" stroke="currentColor"/><text x="95" y="87">Launching</text>
+<rect x="280" y="60" width="150" height="44" rx="22" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="355" y="87">Ready</text>
+<rect x="540" y="60" width="150" height="44" rx="22" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="615" y="87">Searching</text>
+<rect x="800" y="60" width="150" height="44" rx="22" fill="var(--bg)" stroke="currentColor"/><text x="875" y="87">Stopping</text>
+<rect x="20" y="210" width="150" height="44" rx="22" fill="var(--bg)" stroke="currentColor"/><text x="95" y="237">Closed</text>
+<rect x="600" y="210" width="150" height="44" rx="22" fill="var(--bg)" stroke="currentColor"/><text x="675" y="237">Restarting</text>
+</g>
+<g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah)">
+<line x1="170" y1="82" x2="278" y2="82"/>
+<line x1="690" y1="72" x2="798" y2="72"/>
+<polyline points="875,60 875,30 355,30 355,58"/>
+<line x1="615" y1="104" x2="615" y2="208"/>
+<line x1="850" y1="104" x2="730" y2="208"/>
+<polyline points="600,232 380,232 380,106"/>
+<line x1="300" y1="104" x2="170" y2="218"/>
+</g>
+<g stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#ahb)">
+<line x1="430" y1="72" x2="538" y2="72"/>
+<line x1="540" y1="94" x2="432" y2="94"/>
+</g>
+<g font-size="12" fill="currentColor">
+<text x="180" y="74">uciok, readyok</text>
+<text x="700" y="64">deadline passed</text>
+<text x="520" y="24">bestmove within 2 s</text>
+<text x="623" y="160">pipe closed</text>
+<text x="623" y="176" opacity=".72">(crash)</text>
+<text x="800" y="160">no answer:</text>
+<text x="800" y="176" opacity=".72">kill</text>
+<text x="400" y="226">relaunch, restarts()++</text>
+<text x="222" y="150" text-anchor="end">destructor:</text>
+<text x="212" y="166" text-anchor="end" opacity=".72">queued → cancelled</text>
+<text x="20" y="50" opacity=".72">start()</text>
+</g>
+<g font-size="12" font-weight="600" fill="var(--acc)">
+<text x="440" y="64">request popped</text>
+<text x="440" y="114">bestmove</text>
+</g>
+</svg>
+</div>
+<figcaption>The worker thread owns this cycle. The deadline is movetime + 5 s (<code>search_margin</code>); after <code>stop</code> the engine gets 2 s more. Any error starting with "engine:" replaces the process, and the next request runs on the new one. A failed restart is retried when the next request arrives.</figcaption>
+</figure>
+<p class="src">Source: <code>src/engine/uci_engine.hpp</code> (<code>Options</code>), <code>src/engine/uci_engine.cpp</code> (<code>launch</code>, <code>worker_loop</code>, <code>run_search</code>), test <code>AsioEngine.AHungSearchTimesOutAndTheEngineIsRestarted</code> for the Asio twin</p>
+</div>
+</section>
+
+<section class="band" id="flows">
+<div class="wrap">
+<h2>§11 Key flows</h2>
+<p>Four sequences, numbered in order. Blue arrows are the hop back to the thread that owns the state.</p>
+
+<h3>11.1 One move in the desktop app, against Stockfish</h3>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 520" role="img" aria-label="Sequence: the UI thread plays the move and queues a search with generation g; the UciEngine worker sends position and go to Stockfish; the reader thread pushes Stockfish's info and bestmove lines into a queue; the worker pops them with a deadline and posts the result to the UI thread, which drops it if the generation changed, otherwise applies the move after the 450 ms minimum delay." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="13" font-weight="600" fill="currentColor" text-anchor="middle">
+<rect x="15" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="100" y="45">UI thread</text>
+<rect x="345" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="430" y="45">UciEngine worker</text>
+<rect x="595" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="680" y="45">reader thread</text>
+<rect x="820" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="905" y="45">Stockfish process</text>
+</g>
+<g stroke="currentColor" stroke-dasharray="4 5" opacity=".55"><line x1="100" y1="60" x2="100" y2="505"/><line x1="430" y1="60" x2="430" y2="505"/><line x1="680" y1="60" x2="680" y2="505"/><line x1="905" y1="60" x2="905" y2="505"/></g>
+<g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah)">
+<line x1="100" y1="133" x2="428" y2="133"/>
+<line x1="430" y1="171" x2="903" y2="171"/>
+<line x1="905" y1="209" x2="682" y2="209" stroke-dasharray="5 4"/>
+<line x1="680" y1="247" x2="432" y2="247"/>
+<line x1="905" y1="323" x2="682" y2="323" stroke-dasharray="5 4"/>
+<line x1="680" y1="361" x2="432" y2="361"/>
+</g>
+<line x1="430" y1="399" x2="102" y2="399" stroke="var(--acc)" stroke-width="2" marker-end="url(#ahb)"/>
+<g font-size="12" fill="currentColor" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">
+<text x="112" y="99">1  play(move): legal per core; MoveCommand</text>
+<text x="112" y="127">2  search_async(fen, movetime), gen = g</text>
+<text x="442" y="165">3  isready, position fen …, go movetime N</text>
+<text x="692" y="203">4  info depth … score … pv …</text>
+<text x="442" y="241">5  push into lines queue (4096)</text>
+<text x="442" y="289">6  pop_for(deadline)</text>
+<text x="692" y="317">7  bestmove e7e5</text>
+<text x="442" y="355">8  the bestmove line</text>
+<text x="112" y="437">10  gen == g and EngineThinking? else drop</text>
+<text x="112" y="475">11  post_after(450 ms − elapsed), apply move</text>
+<text x="112" y="493" opacity=".72">→ PlayerToMove; coach grades the move</text>
+</g>
+<text x="112" y="393" font-size="12" font-weight="600" fill="var(--acc)">9  callback runs Executor::post(task)</text>
+</svg>
+</div>
+<figcaption>The engine thread never touches the controller: it only posts. The posted task re-checks the generation on the UI thread, so a reply to a position the user has already taken back is dropped.</figcaption>
+</figure>
+<div class="notice"><h4>What to notice</h4><ul>
+<li>Two threads per engine because the worker must <i>wait with a timeout</i>: a blocking read would hang forever on a hung engine, so the reader does the blocking and the worker waits on a queue with <code>pop_for</code>.</li>
+<li>The position is validated by our rules before it is sent: Stockfish crashes on impossible positions.</li>
+<li>Stale results are dropped by <code>generation_</code>, bumped by new game, undo, redo, pause and resign (<code>abandon_engine_work()</code>), which also calls <code>cancel_pending()</code>.</li>
+<li>The 450 ms delay uses <code>post_after</code>, so the test drives it with a manual clock instead of sleeping.</li>
+</ul></div>
+<p class="src">Source: <code>src/app/game_controller.cpp:326-340</code>, <code>src/engine/uci_engine.hpp</code>, <code>src/engine/uci_engine.cpp</code> (<code>run_search</code>), <code>src/ui/qt_executor.hpp</code>, tests <code>Controller.EngineCallbackOnlyPosts</code>, <code>Controller.StaleEngineMoveIsIgnored</code>, <code>Controller.EngineMoveWaitsForTheMinimumDelay</code></p>
+
+<h3>11.2 Our engine's search: iterative deepening, threads sharing the TT</h3>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 470" role="img" aria-label="Sequence: the UI posts a search to OwnEngine's request queue; the worker runs Search::go, starts threads minus one helper jthreads, and every thread iteratively deepens while probing and storing the shared transposition table; the main worker reports info per depth, stops at the soft time limit, sets the stop flag, joins the helpers, takes the deepest completed result and posts it back to the UI." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="13" font-weight="600" fill="currentColor" text-anchor="middle">
+<rect x="15" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="100" y="45">UI thread</text>
+<rect x="315" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="400" y="45">OwnEngine worker</text>
+<rect x="565" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="650" y="45">helper jthreads</text>
+<rect x="805" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="890" y="45">shared TT</text>
+</g>
+<g stroke="currentColor" stroke-dasharray="4 5" opacity=".55"><line x1="100" y1="60" x2="100" y2="455"/><line x1="400" y1="60" x2="400" y2="455"/><line x1="650" y1="60" x2="650" y2="455"/><line x1="890" y1="60" x2="890" y2="455"/></g>
+<g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah)">
+<line x1="100" y1="95" x2="398" y2="95"/>
+<line x1="400" y1="171" x2="648" y2="171"/>
+<line x1="650" y1="209" x2="888" y2="209"/>
+<line x1="400" y1="247" x2="888" y2="247"/>
+<line x1="890" y1="285" x2="402" y2="285" stroke-dasharray="5 4"/>
+<line x1="400" y1="361" x2="648" y2="361"/>
+</g>
+<line x1="400" y1="437" x2="102" y2="437" stroke="var(--acc)" stroke-width="2" marker-end="url(#ahb)"/>
+<g font-size="12" fill="currentColor" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">
+<text x="112" y="89">1  search_async → request queue</text>
+<text x="412" y="133">2  Search::go: new_search(), plan_time()</text>
+<text x="412" y="165">3  start threads − 1 jthreads</text>
+<text x="662" y="203">4  depths 1 + (id % 2), …</text>
+<text x="412" y="241">5  depth 1, 2, 3 …: probe and store, no lock</text>
+<text x="412" y="279">6  hits: cutoffs, TT move ordered first</text>
+<text x="412" y="323">7  info per depth; stop at soft limit or mate</text>
+<text x="412" y="355">8  stop_ = true; jthreads join</text>
+<text x="412" y="399">9  deepest completed depth wins</text>
+</g>
+<text x="112" y="431" font-size="12" font-weight="600" fill="var(--acc)">10  callback → Executor::post</text>
+</svg>
+</div>
+<figcaption>Lazy SMP: every thread searches the same root; they share nothing but the table and an atomic stop flag. Odd helpers start one ply deeper so the threads don't all search the same depth at the same moment.</figcaption>
+</figure>
+<div class="notice"><h4>What to notice</h4><ul>
+<li>The helpers help only through the table: cutoffs and better move ordering for the others. nps scales almost linearly (4.5× at 8 threads), time to depth only 2×, and 4 threads still win +143 Elo over 1 thread in 200 games.</li>
+<li>Each thread gets its own <code>Evaluator</code> through <code>clone()</code>; with NNUE each keeps its own accumulator stack over one shared, immutable <code>Network</code>.</li>
+<li>One thread is deterministic: bench to depth 8 is always 1,138,925 nodes, on MSVC and GCC alike. A speed-only change must not change it.</li>
+</ul></div>
+<p class="src">Source: <code>src/search/search.cpp:499-540</code> (<code>Search::go</code>), worker <code>run()</code> at <code>search.cpp:425-445</code>, <code>docs/labs/track09.md</code> §3, tests <code>LazySmp.HelpersSearchToo</code>, <code>NnueSearch.LazySmpThreadsEachKeepTheirOwnAccumulators</code>, <code>Search.SingleThreadedNodeCountsAreDeterministic</code></p>
+
+<h3>11.3 An online game move</h3>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1020 560" role="img" aria-label="Sequence: the app's net thread sends a Move frame; the server connection on its strand decodes it and applies the token bucket, then calls GameService, which checks turn, legality and the idempotency key under its mutex and returns MoveOk plus notices; the strand replies MoveOk and pushes MovePlayed into the opponent's and spectators' send queues. On the game's last move GameService stores the game, its positions and an outbox event in one transaction; a timer every second publishes pending events and marks them dispatched." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="12.5" font-weight="600" fill="currentColor" text-anchor="middle">
+<rect x="10" y="20" width="150" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="85" y="45">app: net_ thread</text>
+<rect x="185" y="20" width="150" height="40" rx="6" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/><text x="260" y="45">connection strand</text>
+<rect x="360" y="20" width="150" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="435" y="45">GameService</text>
+<rect x="535" y="20" width="150" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="610" y="45">peers' send queues</text>
+<rect x="710" y="20" width="150" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="785" y="45">GameRepository</text>
+<rect x="865" y="20" width="150" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="940" y="45">outbox timer</text>
+</g>
+<g stroke="currentColor" stroke-dasharray="4 5" opacity=".55"><line x1="85" y1="60" x2="85" y2="545"/><line x1="260" y1="60" x2="260" y2="545"/><line x1="435" y1="60" x2="435" y2="545"/><line x1="610" y1="60" x2="610" y2="545"/><line x1="785" y1="60" x2="785" y2="545"/><line x1="940" y1="60" x2="940" y2="545"/></g>
+<g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah)">
+<line x1="435" y1="218" x2="262" y2="218" stroke-dasharray="5 4"/>
+<line x1="260" y1="285" x2="608" y2="285"/>
+<line x1="435" y1="361" x2="783" y2="361"/>
+<line x1="940" y1="437" x2="787" y2="437"/>
+<line x1="785" y1="475" x2="938" y2="475" stroke-dasharray="5 4"/>
+<line x1="940" y1="513" x2="787" y2="513"/>
+</g>
+<g stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#ahb)">
+<line x1="85" y1="95" x2="258" y2="95"/>
+<line x1="260" y1="171" x2="433" y2="171"/>
+<line x1="260" y1="247" x2="87" y2="247"/>
+</g>
+<g font-size="12" fill="currentColor" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">
+<text x="272" y="133">2  FrameDecoder, token bucket</text>
+<text x="447" y="222" text-anchor="start">5  MoveOk + notices</text>
+<text x="272" y="279">7  MovePlayed: opponent, spectators</text>
+<text x="622" y="323">8  queue ≤ 256, else drop</text>
+<text x="447" y="355">9  game over: add_game (one transaction)</text>
+<text x="797" y="399">10  game, positions, event</text>
+<text x="797" y="431">11  pending_events</text>
+<text x="797" y="469">12  game.saved events</text>
+<text x="797" y="507">13  mark_dispatched</text>
+</g>
+<g font-size="12" font-weight="600" fill="var(--acc)" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">
+<text x="97" y="89">1  Move{uci, key}</text>
+<text x="272" y="165">3  handle(Move)</text>
+<text x="447" y="188">4  turn? legal? key seen?</text>
+<text x="97" y="241">6  MoveOk{ply, fen}</text>
+</g>
+</svg>
+</div>
+<figcaption>The rules run in <code>GameService</code>, which never touches a socket: it returns the reply plus the notices for others, and the strand delivers them after the mutex is released. Storage happens once per game, when it ends, not per move.</figcaption>
+</figure>
+<div class="notice"><h4>What to notice</h4><ul>
+<li>Idempotency: a retried <code>Move</code> with the same key is played once and answered with <code>duplicate = true</code>, so a client can retry across a dropped connection.</li>
+<li>A slow reader cannot make the server buffer without limit: its send queue holds 256 messages, then it is dropped.</li>
+<li>Spectators get the same <code>MovePlayed</code> as JSON over WebSocket, which a browser parses for free.</li>
+<li>The outbox gives at-least-once delivery: a failed publish stops the batch and is retried in order; consumers dedupe by event id.</li>
+</ul></div>
+<p class="src">Source: <code>src/net/server.hpp</code> (header diagram, <code>max_send_queue</code>, <code>outbox_interval{1'000}</code>), <code>src/net/game_service.hpp</code>, <code>game_service.cpp:170-195</code> (<code>finish</code>), <code>src/storage/outbox.hpp</code>, tests <code>NetServer.DuplicateMoveWithSameKeyIsPlayedOnce</code>, <code>NetServer.SlowConsumerIsDisconnected</code>, <code>NetWebSocketServer.SpectatorReceivesTheGameLive</code>, <code>NetServer.OutboxEventsArePublished</code></p>
+
+<h3>11.4 An analyzer daemon request</h3>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 1000 450" role="img" aria-label="Sequence: a client sends an analyze line over the Unix socket; the single epoll loop thread reassembles and parses it, calls IEngine search_async; the engine worker drives Stockfish; the result is pushed to a completion queue and an eventfd wakes the loop, which replies in request order." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="13" font-weight="600" fill="currentColor" text-anchor="middle">
+<rect x="15" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="100" y="45">client</text>
+<rect x="275" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="360" y="45">epoll loop thread</text>
+<rect x="535" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="620" y="45">engine worker</text>
+<rect x="795" y="20" width="170" height="40" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="880" y="45">Stockfish</text>
+</g>
+<g stroke="currentColor" stroke-dasharray="4 5" opacity=".55"><line x1="100" y1="60" x2="100" y2="435"/><line x1="360" y1="60" x2="360" y2="435"/><line x1="620" y1="60" x2="620" y2="435"/><line x1="880" y1="60" x2="880" y2="435"/></g>
+<g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah)">
+<line x1="100" y1="95" x2="358" y2="95"/>
+<line x1="360" y1="171" x2="618" y2="171"/>
+<line x1="620" y1="209" x2="878" y2="209"/>
+<line x1="880" y1="247" x2="622" y2="247" stroke-dasharray="5 4"/>
+<line x1="360" y1="399" x2="102" y2="399"/>
+</g>
+<line x1="620" y1="285" x2="362" y2="285" stroke="var(--acc)" stroke-width="2" marker-end="url(#ahb)"/>
+<g font-size="12" fill="currentColor" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">
+<text x="112" y="89">1  analyze movetime=500 FEN</text>
+<text x="372" y="133">2  LineBuffer, parse_request</text>
+<text x="372" y="165">3  search_async (≤ 64 in flight)</text>
+<text x="632" y="203">4  position, go movetime</text>
+<text x="632" y="241">5  info …, bestmove</text>
+<text x="372" y="323">7  epoll_wait wakes on the eventfd</text>
+<text x="372" y="355">8  reply in request order</text>
+<text x="112" y="393">9  ok bestmove e2e4 | 1 +0.34 d18 …</text>
+</g>
+<text x="372" y="279" font-size="12" font-weight="600" fill="var(--acc)" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">6  CompletionQueue push + eventfd</text>
+</svg>
+</div>
+<figcaption>Only the loop thread touches clients. Engine results come back on an engine thread, so they go through a mutex-protected queue and an eventfd write that makes the single <code>epoll_wait</code> return.</figcaption>
+</figure>
+<div class="notice"><h4>What to notice</h4><ul>
+<li><code>book</code>, <code>eval</code> and <code>stats</code> are answered at once on the loop; only <code>analyze</code> leaves the thread.</li>
+<li>Every input is bounded: 8 KiB lines, 64 pipelined requests per client, 64 analyses in flight in total, 1 MiB of unread output, 512 clients, 60 s idle.</li>
+<li>Requests may be pipelined, and replies keep request order. The engine is Stockfish (optionally sandboxed) or, without one, a one-ply <code>PluginEngine</code>.</li>
+</ul></div>
+<p class="src">Source: <code>src/daemon/server.hpp</code> (header diagram and <code>ServerConfig</code>), <code>src/daemon/protocol.hpp</code>, <code>apps/analyzerd_main.cpp:164-174</code>, tests <code>ServerTest.RepliesToPipelinedRequestsInOrder</code>, <code>EventLoop.EventfdWakesTheLoopFromAnotherThread</code></p>
+</div>
+</section>
+
+<section class="band alt" id="threads">
+<div class="wrap">
+<h2>§12 Threading model</h2>
+<p><b>The rule: only queues and posted callbacks cross threads.</b> No thread touches another thread's data, and only the UI thread touches widgets or controllers. That one rule is what a reviewer checks; it is a single line per engine call.</p>
+<figure>
+<div class="dia">
+<svg viewBox="0 0 980 500" role="img" aria-label="Every thread of the running app: the UI thread owns widgets and controllers. Each of three UciEngines has a worker and a reader thread talking to a Stockfish child process. OwnEngine has a worker and Lazy SMP helpers sharing a lock-free table. Online play has a net jthread and the ChessClient io thread. Requests reach other threads through bounded queues; results come back only through Executor::post." font-family="IBM Plex Sans, sans-serif" style="color:var(--ink)">
+<g font-size="12.5" fill="currentColor">
+<rect x="20" y="20" width="260" height="470" rx="8" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"/>
+<text x="36" y="44" font-weight="600" font-size="14">UI (main) thread</text>
+<text x="36" y="66">owns every widget and controller:</text>
+<text x="36" y="84" opacity=".72">GameController, LessonController,</text>
+<text x="36" y="102" opacity=".72">MoveListModel, GamesController</text>
+<text x="36" y="134">QTimer every 100 ms → tick()</text>
+<text x="36" y="152" opacity=".72">only reads the clocks</text>
+<text x="36" y="184">posted tasks check the generation</text>
+<text x="36" y="202" opacity=".72">and the state, else drop</text>
+<rect x="400" y="40" width="210" height="50" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="414" y="61" font-weight="600">UciEngine worker × 3</text><text x="414" y="80" opacity=".72">position · go · pop_for</text>
+<rect x="400" y="150" width="210" height="50" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="414" y="171" font-weight="600">UciEngine reader × 3</text><text x="414" y="190" opacity=".72">read_line() blocks here</text>
+<rect x="400" y="250" width="210" height="50" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="414" y="271" font-weight="600">OwnEngine worker</text><text x="414" y="290" opacity=".72">Search::go, main search</text>
+<rect x="400" y="330" width="210" height="50" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="414" y="351" font-weight="600">Lazy SMP helpers</text><text x="414" y="370" opacity=".72">own_threads − 1 jthreads</text>
+<rect x="400" y="410" width="210" height="50" rx="6" fill="var(--bg)" stroke="currentColor"/><text x="414" y="431" font-weight="600">online net_ jthread</text><text x="414" y="450" opacity=".72">jobs; polls events every 20 ms</text>
+<rect x="740" y="40" width="220" height="160" rx="8" fill="var(--card)" stroke="currentColor"/><text x="754" y="64" font-weight="600">Stockfish × 3</text><text x="754" y="84" opacity=".72">child processes, pipes</text><text x="754" y="102" opacity=".72">player 1 thread,</text><text x="754" y="120" opacity=".72">coach and analyst 2 each</text>
+<rect x="740" y="255" width="220" height="130" rx="8" fill="var(--card)" stroke="currentColor"/><text x="754" y="279" font-weight="600">shared TT</text><text x="754" y="299" opacity=".72">64 B buckets, relaxed atomics,</text><text x="754" y="317" opacity=".72">XOR check; atomic stop flag</text>
+<rect x="740" y="405" width="220" height="60" rx="8" fill="var(--card)" stroke="currentColor"/><text x="754" y="429" font-weight="600">ChessClient io thread</text><text x="754" y="448" opacity=".72">Asio io_context, TCP/TLS</text>
+</g>
+<g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah)">
+<line x1="280" y1="55" x2="398" y2="55"/>
+<line x1="610" y1="55" x2="738" y2="55"/>
+<line x1="740" y1="175" x2="612" y2="175"/>
+<line x1="505" y1="150" x2="505" y2="92"/>
+<line x1="280" y1="265" x2="398" y2="265"/>
+<line x1="505" y1="300" x2="505" y2="328"/>
+<line x1="610" y1="275" x2="738" y2="275"/>
+<line x1="610" y1="355" x2="738" y2="355"/>
+<line x1="280" y1="420" x2="398" y2="420"/>
+<line x1="610" y1="435" x2="738" y2="435"/>
+</g>
+<g stroke="var(--acc)" stroke-width="2" fill="none" marker-end="url(#ahb)">
+<line x1="400" y1="80" x2="282" y2="80"/>
+<line x1="400" y1="290" x2="282" y2="290"/>
+<line x1="400" y1="445" x2="282" y2="445"/>
+</g>
+<g font-size="12" fill="currentColor">
+<text x="288" y="49">search_async</text>
+<text x="288" y="259">search_async</text>
+<text x="288" y="414">Job queue (256)</text>
+<text x="620" y="49">position, go</text>
+<text x="620" y="169">stdout lines</text>
+<text x="513" y="125">lines queue</text>
+<text x="513" y="141" opacity=".72">(4096)</text>
+<text x="513" y="320">start, stop</text>
+<text x="620" y="269">probe, store</text>
+<text x="620" y="349">probe, store</text>
+<text x="620" y="429">blocking calls</text>
+</g>
+<g font-size="12" font-weight="600" fill="var(--acc)">
+<text x="288" y="98">Executor::post</text>
+<text x="288" y="308">Executor::post</text>
+<text x="288" y="463">Executor::post</text>
+</g>
+</svg>
+</div>
+<figcaption>Requests go right through bounded queues; results come left only through <code>Executor::post</code>, which in the app is <code>QMetaObject::invokeMethod(window, task, Qt::QueuedConnection)</code>. <code>CachingEngine</code> callbacks also run on engine threads and use their own repository connection.</figcaption>
+</figure>
+<div class="two">
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Thread</th><th>Owns</th><th>May call</th></tr></thead>
+<tbody>
+<tr><td>UI (main)</td><td>widgets, all controllers, models</td><td>everything on this thread</td></tr>
+<tr><td>UciEngine worker</td><td>the UCI conversation, option cache</td><td><code>Executor::post</code> only</td></tr>
+<tr><td>UciEngine reader</td><td>the pipe from the engine</td><td>its session's line queue</td></tr>
+<tr><td>OwnEngine worker + helpers</td><td>their search stacks and evaluators</td><td>the TT; <code>post</code> from the worker</td></tr>
+<tr><td>online <code>net_</code></td><td>the blocking <code>ChessClient</code></td><td><code>Executor::post</code></td></tr>
+<tr><td>ChessClient io</td><td>the socket and its coroutines</td><td>the client's own state</td></tr>
+</tbody>
+</table>
+</div>
+<div>
+<h4 style="margin-top:0">Shutdown order</h4>
+<p><code>~MainWindow</code> destroys the online dialog and controller (joining <code>net_</code>) and the autosaver, then stops the engines and joins their threads, and only then lets the controllers die. Reversed, an engine thread could post into a dead object. In each <code>UciEngine</code> the <code>std::jthread</code> is the last member: started last, joined first.</p>
+<h4>Engine switching</h4>
+<p><code>SwitchableEngine</code> swaps its target through a <code>std::atomic&lt;IEngine*&gt;</code> and cancels the old target's pending searches.</p>
+</div>
+</div>
+<p class="src">Source: <code>docs/architecture.md</code> "Threads", <code>docs/adr/0002-engine-results-posted-through-executor.md</code>, <code>src/ui/main.cpp</code>, <code>src/app/online_game_controller.hpp</code>, <code>src/app/switchable_engine.hpp</code>, tests <code>QtExecutor.TasksPostedFromAnotherThreadRunOnTheOwnerThread</code>, <code>SwitchableEngine.ForwardsToItsTargetAndCancelsTheOldOne</code></p>
+</div>
+</section>
+
+<section class="band" id="perf">
+<div class="wrap">
+<h2>§13 Performance budgets</h2>
+<p>Measured numbers only. Where the repo has no measurement the cell says so, and the total is marked as an assumption.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Chain</th><th>Breakdown</th><th>Total</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>Click to engine reply (Stockfish)</td><td>legality check and make: ≈21 ns per move (measured); queue hops and the <code>isready</code> round trip: not measured; search: the level's movetime, 50–1500 ms; posting back: one event-loop turn, not measured; display floor 450 ms counted from the request</td><td>≈ max(movetime, 450 ms) + overhead <span class="pill uv">assumption</span></td><td>N2, N3</td></tr>
+<tr><td>Perft node</td><td>generation into a stack <code>MoveList</code>, 0 allocations; legality test skipped for moves that cannot expose the king</td><td>16.7 M nodes/s bulk-counted, perft(5) start 0.29 s</td><td>N1, N5</td></tr>
+<tr><td>Own-engine move, 1 thread</td><td>~0.9 M nodes/s with PeSTO; ~0.6 M with NNUE</td><td>1.35 M nodes at 1500 ms (derived)</td><td>N3, N8</td></tr>
+<tr><td>NNUE evaluation</td><td>incremental push + propagate + pop: 1,350 ns AVX2 vs 8,789 ns scalar; propagate is ~1,100 ns of the 1,350</td><td>5–9× faster with AVX2</td><td>N3</td></tr>
+<tr><td>Server request, 8 bytes, loopback</td><td>Nagle on with two writes: 44 ms (delayed ACK); <code>TCP_NODELAY</code>: 0.13 ms; one write per frame: 0.125 ms</td><td>full move round trip not measured <span class="pill uv">assumption</span>: sub-millisecond on loopback</td><td>N7</td></tr>
+<tr><td>Saving a game</td><td>one transaction: game, ~1 row per ply, one event; a durable commit ≈3 ms (rollback journal), WAL + NORMAL far less</td><td>one commit per game</td><td>N9</td></tr>
+<tr><td>Hung engine detected</td><td>movetime + 5 s margin, then <code>stop</code> + 2 s</td><td>≤ movetime + 7 s, then restart</td><td>N4</td></tr>
+<tr><td>Spectator push</td><td>one <code>MovePlayed</code> per move per spectator; JSON 1345 B vs binary 435 B for the same messages (docs/guide)</td><td>bounded by 256 queued messages</td><td>N7</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Source: <code>docs/labs/track02.md</code> §1–4, <code>docs/labs/track09.md</code> (bench, §6), <code>docs/labs/track10.md</code> §1, <code>docs/labs/track08.md</code> §3, <code>docs/labs/track12.md</code> lab 2, <code>src/engine/uci_engine.cpp</code>, <code>src/app/levels.hpp</code></p>
+</div>
+</section>
+
+<section class="band alt" id="fmea">
+<div class="wrap">
+<h2>§14 Failure modes (FMEA)</h2>
+<p>What breaks, what the user sees, how the code notices, what it does, and the test that proves it. A row without a test says so.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Failure</th><th>Effect without the design</th><th>Detection</th><th>Response</th><th>Proved by</th></tr></thead>
+<tbody>
+<tr><td>Stockfish crashes</td><td>the game waits forever</td><td>the pipe closes; reader pushes nothing; <code>pop_for</code> times out</td><td>kill, restart, report an <code>engine:</code> error; <code>restarts()</code> counts it</td><td><code>Stockfish.DestructorWithWorkInFlightDoesNotHang</code>; Asio twin: <code>AsioEngine.AHungSearchTimesOutAndTheEngineIsRestarted</code></td></tr>
+<tr><td>Stockfish hangs</td><td>the UI waits forever</td><td>no <code>bestmove</code> within movetime + 5 s</td><td>send <code>stop</code>, wait 2 s more, then kill and restart</td><td><code>AsioEngine.AHungSearchTimesOutAndTheEngineIsRestarted</code> (with the <code>hung_engine</code> helper)</td></tr>
+<tr><td>Impossible position sent to Stockfish</td><td>Stockfish crashes</td><td><code>check_position</code> before sending</td><td>refuse with an error, send nothing</td><td><code>Stockfish.InvalidPositionsAreRefusedNotSent</code></td></tr>
+<tr><td>Engine reply after undo or new game</td><td>a move lands in the wrong position</td><td>generation differs, or state is not <code>EngineThinking</code></td><td>drop the result</td><td><code>Controller.StaleEngineMoveIsIgnored</code>, <code>Controller.UndoWhileEngineThinks</code></td></tr>
+<tr><td>Engine error mid-game</td><td>stuck in <code>EngineThinking</code></td><td>the callback gets an error outcome</td><td><code>GameListener::engine_error</code>; the game pauses</td><td><code>Controller.EngineErrorPausesTheGame</code></td></tr>
+<tr><td>Engine output floods the pipe</td><td>unbounded memory</td><td>line longer than 64 KiB; <code>MaxMultiPv</code>, <code>MaxPvLength</code></td><td>cut the line, ignore extra lines</td><td>UCI parser tests (track 4); fuzz seeds (track 11)</td></tr>
+<tr><td>Two search threads write one TT slot at once</td><td>a torn entry: wrong move from the table</td><td><code>(check ^ data) != key</code></td><td>treat as a miss: one entry lost, never correctness</td><td><code>TT.ConcurrentWritersNeverProduceATornEntry</code>; lab: 20/20 failures without the XOR</td></tr>
+<tr><td>NNUE file missing or corrupt</td><td>engine cannot evaluate</td><td><code>LoadError</code> (magic, version, size, FNV-1a)</td><td>fall back to PeSTO</td><td><code>NnueSearch.FallsBackToPestoWhenTheNetworkIsMissing</code></td></tr>
+<tr><td>Malformed or oversized frame</td><td>a 4 GB allocation or a crash</td><td>length checked before buffering; decoder returns an error</td><td>close the connection, count <code>bad_frames</code></td><td><code>NetServer.MalformedFramesCloseTheConnection</code>, <code>NetCodec.FuzzRandomBytesNeverCrash</code></td></tr>
+<tr><td>A client floods requests</td><td>others starve</td><td>token bucket, 50/s, burst 100</td><td>reply <code>RateLimited</code>; refuse, don't queue</td><td><code>NetServer.RateLimitingPerConnection</code></td></tr>
+<tr><td>A client stops reading</td><td>the server buffers without limit</td><td>send queue reaches 256</td><td>disconnect it, count <code>slow_consumers</code></td><td><code>NetServer.SlowConsumerIsDisconnected</code></td></tr>
+<tr><td>Connection drops mid-move</td><td>retry plays the move twice</td><td>idempotency key already seen</td><td>answer <code>duplicate = true</code>; resume the session</td><td><code>NetServer.DuplicateMoveWithSameKeyIsPlayedOnce</code>, <code>NetServer.ReconnectResumesTheSessionWithoutDuplicateMoves</code></td></tr>
+<tr><td>Crash between saving a game and announcing it</td><td>lost or phantom event</td><td>event row in the same transaction; <code>dispatched_at</code> unset</td><td>timer republishes; consumers dedupe by id</td><td><code>NetServer.OutboxEventsArePublished</code>, <code>Outbox.*</code></td></tr>
+<tr><td>Daemon's engine killed with SIGKILL</td><td>analyses never answer</td><td>pidfd / pipe closes</td><td>error replies, engine restarted</td><td><code>Daemon.SurvivesKill9OfItsEngine</code></td></tr>
+<tr><td>Daemon worker dies</td><td>service down</td><td>supervisor reaps it</td><td>restart with exponential backoff</td><td><code>Daemon.TheSupervisorRestartsAKilledWorker</code></td></tr>
+<tr><td>Compromised engine tries a forbidden syscall</td><td>code execution as the user</td><td>seccomp filter</td><td>the kernel kills the child</td><td><code>Sandbox.ForbiddenSyscallKillsTheChild</code> (Linux)</td></tr>
+<tr><td>No server reachable</td><td>online dialog hangs</td><td>connect timeout</td><td>a clear error</td><td><code>OnlineTest.NoServerMeansAClearErrorNotAHang</code></td></tr>
+<tr><td>Newer database schema on disk</td><td>old binary corrupts it</td><td><code>schema_version</code> greater than known</td><td>refuse to open</td><td><code>Migrations.*</code></td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Source: <code>src/engine/uci_engine.cpp</code>, <code>src/search/tt.hpp</code>, <code>src/net/server.hpp</code>, <code>src/storage/outbox.hpp</code>, <code>src/daemon/supervisor.hpp</code>, <code>docs/labs/track09.md</code> torn-entry lab; test names from <code>tests/</code>. The thread-based <code>UciEngine</code> has no crash-restart test of its own; its Asio twin does.</p>
+</div>
+</section>
+
+<section class="band" id="security">
+<div class="wrap">
+<h2>§15 Security and observability</h2>
+<div class="two">
+<div>
+<h3>Trust boundaries</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Boundary</th><th>Untrusted side</th><th>Main mitigation</th></tr></thead>
+<tbody>
+<tr><td>TB1 files</td><td>PGN, FEN, JSON the user opens</td><td>bounded parsers, <code>std::expected</code>, fuzzed</td></tr>
+<tr><td>TB2 UCI pipes</td><td>engine output</td><td>64 KiB lines, PV and MultiPV caps; seccomp sandbox on Linux</td></tr>
+<tr><td>TB3 daemon socket</td><td>local users</td><td>socket permissions; 8 KiB lines, 64 pipelined, 512 clients</td></tr>
+<tr><td>TB4 plugins</td><td><code>.so</code> files</td><td>versioned C ABI checked on load; trusted directory only</td></tr>
+<tr><td>TB5 network</td><td>anyone reaching the port</td><td>TLS 1.2+ AEAD, frame limits, token bucket, send queue 256, timeouts; PBKDF2 200,000 iterations; 32-byte tokens</td></tr>
+<tr><td>TB6 build and release</td><td>dependencies, CI</td><td>reproducible <code>.deb</code>: 26 files identical across builds</td></tr>
+<tr><td>TB7 data at rest</td><td>other local users</td><td><code>Secret</code> wipes itself; keys from <code>$NAME_FILE</code></td></tr>
+</tbody>
+</table>
+</div>
+<h4>Open items in the threat model</h4>
+<ol>
+<li>Landlock or a mount namespace for the engine.</li>
+<li>A Windows engine sandbox (AppContainer or restricted token + job object).</li>
+<li><code>SO_PEERCRED</code> logging in the daemon.</li>
+<li>Size and depth limits before parsing imported JSON.</li>
+<li>Pin GitHub Actions by commit SHA.</li>
+<li><code>chess_server</code>: per-IP and total connection caps; login attempt limits per account.</li>
+</ol>
+<p class="src">Source: <code>docs/security/threat-model.md</code> §2, §3, §5; <code>docs/labs/track11.md</code></p>
+</div>
+<div>
+<h3>Observability today</h3>
+<ul>
+<li><b>Server counters.</b> <code>ChessServer::stats()</code> returns <code>ServerStats</code>: accepted, active, frames, bad_frames, rate_limited, idle_timeouts, slow_consumers, tls_failures, http_requests, websocket_sessions, events_published.</li>
+<li><b>Daemon.</b> The <code>stats</code> command answers <code>ok stats clients=… requests=…</code>; it logs to stderr, which journald collects under systemd; <code>sd_notify</code> reports readiness.</li>
+<li><b>HTTP.</b> <code>/api/live</code> lists live games, <code>/api/games</code> the history (limit clamped to 1–500).</li>
+<li><b>Engines.</b> <code>UciEngine::restarts()</code> counts restarts.</li>
+<li><b>Crashes.</b> Opt-in crash handler: a report from an alternate signal stack on Linux, a minidump on Windows.</li>
+</ul>
+<div class="notice"><h4>Not built yet</h4><ul>
+<li><b>Operations (track 12 part 2).</b> <code>/metrics</code> (prometheus-cpp, or a built-in text exposition), <code>/api/ready</code> (503 while draining), W3C <code>traceparent</code> spans (OpenTelemetry or built-in), layered config, feature flags with <code>fault.*</code> drill switches, and a graceful SIGTERM drain.</li>
+<li>A real deployment would export the counters above first: they already exist and are tested.</li>
+</ul></div>
+<p class="src">Source: <code>src/net/server.hpp:65-77</code>, <code>src/net/server.cpp</code> <code>route()</code>, <code>src/daemon/protocol.hpp</code>, <code>src/daemon/systemd.hpp</code>, <code>src/security/crash_handler.hpp</code>, <code>ROADMAP.md</code>, <code>CLAUDE.md</code></p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="verify">
+<div class="wrap">
+<h2>§16 Verification</h2>
+<p>Every test is GoogleTest, registered through <code>chess_test(name trackN …)</code> and labelled, so <code>ctest --preset local -L track9</code> runs one area. Default timeout 60 s.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Kind</th><th>What it proves</th><th>Where</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Perft and golden files</td><td>N1: move generation matches published counts</td><td><code>tests/golden/</code>, perft suite</td><td><code>PerftFast.PublishedCounts</code>, <code>Golden.*</code></td></tr>
+<tr><td>Property tests</td><td>invariants over random legal games; seed printed</td><td><code>tests/property_tests.cpp</code></td><td><code>RandomGame.KeepsInvariants</code></td></tr>
+<tr><td>Allocation counting</td><td>N5: zero allocations per perft node</td><td><code>tests/memory_tests.cpp</code></td><td><code>Allocations.PerftAllocatesNothingPerNode</code></td></tr>
+<tr><td>Fakes and manual executors</td><td>controller order of events, without threads or sleeps</td><td><code>FakeEngine</code>, <code>ManualExecutor</code>, <code>ManualEngine</code>, <code>ManualClock</code></td><td><code>Controller.StaleEngineMoveIsIgnored</code></td></tr>
+<tr><td>Mocks</td><td>contrasted with fakes on purpose</td><td><code>tests/mock_engine_tests.cpp</code></td><td>gMock engine</td></tr>
+<tr><td>Contract tests</td><td>both repositories behave the same</td><td><code>TEST_P(RepositoryContract, …)</code></td><td><code>RepositoryContract.*</code></td></tr>
+<tr><td>Fuzzing</td><td>N6: hostile input never crashes</td><td><code>fuzz/</code> (FEN, UCI, PGN, daemon protocol); libFuzzer with Clang, corpus replay elsewhere</td><td><code>NetCodec.FuzzRandomBytesNeverCrash</code>, <code>ProtocolLimits.*</code></td></tr>
+<tr><td>Death tests</td><td><code>CHESS_CHECK</code> aborts in Release too</td><td>track 1</td><td><code>EXPECT_DEATH</code></td></tr>
+<tr><td>Concurrency stress</td><td>no torn TT entries; Qt posting lands on the owner thread</td><td>track 9, track 7</td><td><code>TT.ConcurrentWritersNeverProduceATornEntry</code>, <code>QtExecutor.*</code></td></tr>
+<tr><td>Sanitizers</td><td>memory and thread errors</td><td>presets <code>linux-gcc-asan</code> (address; undefined), <code>linux-gcc-tsan</code></td><td>whole suite</td></tr>
+<tr><td>End to end</td><td>CLIs, daemon under SIGTERM, socket activation, install</td><td>labels <code>e2e</code>, <code>integration</code></td><td><code>Daemon.AcceptsASocketFromSystemdSocketActivation</code></td></tr>
+<tr><td>Statistics</td><td>N12: a search feature must win an SPRT</td><td><code>chess_match</code></td><td>TT +151.7 Elo in 146 games</td></tr>
+<tr><td>Determinism</td><td>N8: same node count everywhere</td><td><code>chesscpp_engine bench</code></td><td>1,138,925 nodes to depth 8</td></tr>
+</tbody>
+</table>
+</div>
+<div class="scroll">
+<table>
+<thead><tr><th>Label</th><th>Covers</th></tr></thead>
+<tbody>
+<tr><td><code>track0</code>–<code>track2</code></td><td>rules, language, memory</td></tr>
+<tr><td><code>track3</code></td><td>tooling, CLI e2e, fuzz replay, install consumer</td></tr>
+<tr><td><code>track4</code>, <code>track5</code></td><td>engine client; coroutines and Asio engine</td></tr>
+<tr><td><code>track6</code></td><td>daemon (Linux)</td></tr>
+<tr><td><code>track7</code></td><td>app, games DB, online controller, Qt UI</td></tr>
+<tr><td><code>track8</code></td><td>networking, gRPC</td></tr>
+<tr><td><code>track9</code>, <code>track10</code></td><td>search and match; NNUE and pytest</td></tr>
+<tr><td><code>track11</code>, <code>track12</code></td><td>security; storage</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Source: <code>CMakeLists.txt</code> <code>chess_test</code>, <code>CMakePresets.json</code>, <code>tests/</code>, <code>fuzz/</code>, <code>docs/labs/track09.md</code>. Track 13 has no label on <code>main</code>.</p>
+</div>
+</section>
+
+<section class="band" id="adr">
+<div class="wrap">
+<h2>§17 Decisions (ADRs)</h2>
+<p>Four are written up in <code>docs/adr/</code>; the rest are stated in header comments and labs. Each names what was given up.</p>
+<div class="adrs">
+<div class="adr"><h3>D1 Stockfish runs as a child process</h3><dl class="kv">
+<dt>Decision</dt><dd>Talk UCI over pipes to a separate process; our own engine runs in-process.</dd>
+<dt>Because</dt><dd>A crash or hang kills a child, not the app; the child can be killed, restarted and sandboxed.</dd>
+<dt>Costs</dt><dd>Two threads per engine, timeouts, text parsing of untrusted output, validation before sending.</dd>
+<dt>Source</dt><dd><code>src/engine/uci_engine.hpp</code>, <code>src/security/sandbox.hpp</code></dd></dl></div>
+<div class="adr"><h3>D2 Qt-free GameController</h3><dl class="kv">
+<dt>Decision</dt><dd>Game logic in <code>chess::GameController</code> with an explicit state enum and <code>can_transition()</code>.</dd>
+<dt>Rejected</dt><dd>QStateMachine: it drags Qt into <code>app</code>.</dd>
+<dt>Costs</dt><dd>An extra layer; notifications must be designed.</dd>
+<dt>Source</dt><dd>ADR 0001</dd></dl></div>
+<div class="adr"><h3>D3 Callbacks only post; generation drops stale results</h3><dl class="kv">
+<dt>Decision</dt><dd>Engine threads call <code>Executor::post</code>; the posted task checks a generation number.</dd>
+<dt>Rejected</dt><dd>A mutex in the controller (listeners under a lock risk deadlock); QFuture (Qt in <code>app</code>); polling a <code>std::future</code>.</dd>
+<dt>Costs</dt><dd>Shutdown order matters.</dd>
+<dt>Source</dt><dd>ADR 0002</dd></dl></div>
+<div class="adr"><h3>D4 Command pattern for undo</h3><dl class="kv">
+<dt>Decision</dt><dd><code>MoveCommand</code> on a done and an undone stack; it snapshots the clock.</dd>
+<dt>Rejected</dt><dd>Memento (copies the position list, says nothing about what happened); recomputing from the move list.</dd>
+<dt>Costs</dt><dd>Redo is dropped if re-execution fails.</dd>
+<dt>Source</dt><dd>ADR 0003</dd></dl></div>
+<div class="adr"><h3>D5 Injected ClockSource; nothing ticks</h3><dl class="kv">
+<dt>Decision</dt><dd>Clocks compute time from <code>ClockSource::now()</code>; a 100 ms QTimer only reads them.</dd>
+<dt>Because</dt><dd>No drift: accuracy is that of <code>steady_clock</code>; tests are exact and instant with <code>ManualClock</code>.</dd>
+<dt>Source</dt><dd>ADR 0004</dd></dl></div>
+<div class="adr"><h3>D6 Two threads per UciEngine</h3><dl class="kv">
+<dt>Decision</dt><dd>A reader blocks on the pipe; the worker waits on a queue with a timeout.</dd>
+<dt>Alternative built</dt><dd><code>AsioUciEngine</code>: one io thread, a strand, a timer raced against the read.</dd>
+<dt>Costs</dt><dd>Six threads for three engines in the app.</dd>
+<dt>Source</dt><dd><code>src/engine/uci_engine.hpp</code>, <code>src/async/asio_uci_engine.hpp</code></dd></dl></div>
+<div class="adr"><h3>D7 Lazy SMP</h3><dl class="kv">
+<dt>Decision</dt><dd>All threads search the same root and share only the TT and a stop flag.</dd>
+<dt>Because</dt><dd>Simple and robust; 4 threads beat 1 by +143 Elo.</dd>
+<dt>Costs</dt><dd>8 threads: 4.5× the nodes/s but only 2.0× faster to depth.</dd>
+<dt>Source</dt><dd><code>src/search/search.cpp</code>, <code>docs/labs/track09.md</code> §6</dd></dl></div>
+<div class="adr"><h3>D8 Lock-free TT with an XOR check</h3><dl class="kv">
+<dt>Decision</dt><dd>Store <code>key ^ data</code> beside <code>data</code> in relaxed atomics.</dd>
+<dt>Rejected</dt><dd>A lock or a CAS: “no lock, no CAS, just a checksum”.</dd>
+<dt>Costs</dt><dd>A torn entry loses one entry, never correctness.</dd>
+<dt>Source</dt><dd><code>src/search/tt.hpp</code></dd></dl></div>
+<div class="adr"><h3>D9 PeSTO is the default evaluation</h3><dl class="kv">
+<dt>Decision</dt><dd>Ship PeSTO; NNUE is an option (<code>EvalFile</code>).</dd>
+<dt>Because</dt><dd>The current network loses by −541 ±120 Elo (5 wins, 7 draws, 188 losses) and searches 600k vs 930k nodes/s.</dd>
+<dt>Next</dt><dd>Retrain on self-play positions labelled by a deeper search; make it the default once it wins the SPRT.</dd>
+<dt>Source</dt><dd><code>docs/labs/track09.md</code>, commit <code>973068f</code></dd></dl></div>
+<div class="adr"><h3>D10 Length-prefixed binary frames</h3><dl class="kv">
+<dt>Decision</dt><dd>u32 big-endian length, then the payload; max 64 KiB.</dd>
+<dt>Because</dt><dd>TCP is a byte stream; the length is checked before anything is buffered, so a “4 GB” header costs nothing.</dd>
+<dt>Contrast</dt><dd>The daemon speaks text lines (8 KiB) for <code>socat</code> and shell users.</dd>
+<dt>Source</dt><dd><code>src/net/frame.hpp</code></dd></dl></div>
+<div class="adr"><h3>D11 Transactional outbox</h3><dl class="kv">
+<dt>Decision</dt><dd>Write the event in the same transaction as the game; a dispatcher publishes, then marks.</dd>
+<dt>Rejected</dt><dd>Save-then-publish: two systems, a crash between them loses or invents an event.</dd>
+<dt>Costs</dt><dd>At-least-once delivery; consumers must be idempotent.</dd>
+<dt>Source</dt><dd><code>src/storage/outbox.hpp</code></dd></dl></div>
+<div class="adr"><h3>D12 Plugins behind a C ABI</h3><dl class="kv">
+<dt>Decision</dt><dd>A C struct of function pointers; major version in the symbol name; <code>struct_size</code> for growth.</dd>
+<dt>Rejected</dt><dd>C++ classes: a vtable, <code>std::string</code> or exception crossing the boundary ties both sides to one compiler.</dd>
+<dt>Source</dt><dd><code>src/daemon/plugin_abi.h</code></dd></dl></div>
+<div class="adr"><h3>D13 PostgreSQL in its own DLL on Windows</h3><dl class="kv">
+<dt>Decision</dt><dd><code>chess_storage_pg</code> is a shared library, an “ABI firewall”.</dd>
+<dt>Because</dt><dd>libpqxx's exported <code>string_view</code> members clash at link time (LNK2005).</dd>
+<dt>Costs</dt><dd>The interface still passes <code>std::</code> types; for strangers it would need a C API.</dd>
+<dt>Source</dt><dd><code>src/storage/pg_repository.hpp</code></dd></dl></div>
+<div class="adr"><h3>D14 Over the rate limit: refuse, don't queue</h3><dl class="kv">
+<dt>Decision</dt><dd>Token bucket per connection; excess requests get <code>RateLimited</code>.</dd>
+<dt>Because</dt><dd>“queueing would only move the overload somewhere else.”</dd>
+<dt>Source</dt><dd><code>src/net/resilience.hpp</code></dd></dl></div>
+<div class="adr"><h3>D15 Synchronous gRPC service</h3><dl class="kv">
+<dt>Decision</dt><dd>Use the sync API; poll for cancellation and deadlines.</dd>
+<dt>Because</dt><dd>The simple choice, fine for a handful of concurrent calls.</dd>
+<dt>Costs</dt><dd>One gRPC thread per call; the callback API scales further.</dd>
+<dt>Source</dt><dd><code>src/net/grpc_analysis.hpp</code></dd></dl></div>
+<div class="adr"><h3>D16 AVX2 kernels in one translation unit</h3><dl class="kv">
+<dt>Decision</dt><dd>Only <code>kernels_avx2.cpp</code> is compiled with AVX2; a function-pointer table is picked at run time.</dd>
+<dt>Because</dt><dd>Shared inline code compiled twice may let the linker keep the AVX2 copy, and the scalar path then crashes on older CPUs (ODR).</dd>
+<dt>Source</dt><dd><code>src/nnue/layout.hpp</code></dd></dl></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="evolution">
+<div class="wrap">
+<h2>§18 Evolution</h2>
+<div class="two">
+<div>
+<h3>Planned in the repo</h3>
+<ul>
+<li><b>Track 13, variants</b> <span class="pill uv">in progress on a branch</span>: Chess960, King of the Hill, Three-check, Atomic, Crazyhouse. Standard perft speed must not change; variant checks stay out of the hot path.</li>
+<li><b>A better network.</b> Train on self-play positions labelled by a deeper search, then rerun the SPRT; NNUE becomes the default only if it wins.</li>
+<li><b>Storage.</b> Key positions by Zobrist hash instead of FEN (positions dominate the size); several dispatchers with <code>SELECT … FOR UPDATE SKIP LOCKED</code> instead of one poller.</li>
+<li><b>Operations.</b> Fix the drill's follow-ups: a queueing SLI, a synthetic probe, and database writes off the I/O thread.</li>
+<li><b>Security open items.</b> Windows engine sandbox, Landlock, per-IP connection caps, login attempt limits.</li>
+</ul>
+<p class="src">Source: <code>ROADMAP.md</code> §13, <code>docs/labs/track09.md</code>, <code>docs/labs/track12.md</code> "What I would change next", <code>docs/security/threat-model.md</code> §5</p>
+</div>
+<div>
+<h3>If the server had to scale</h3>
+<p>The limit is visible in the code: <code>GameService</code> sits behind one mutex, so all games on a server serialize. The steps, in order:</p>
+<ol class="flow">
+<li><b>Measure first.</b> Export <code>ServerStats</code> and time a full move round trip; neither is measured today.</li>
+<li><b>Shard the lock.</b> One lock per game instead of one per service; matchmaking keeps its own.</li>
+<li><b>Shard servers by game.</b> Games are independent; spectators follow one game.</li>
+<li><b>Move storage to PostgreSQL.</b> The backend and its contract tests exist; outbox dispatchers scale with <code>SKIP LOCKED</code>.</li>
+</ol>
+<div class="notice"><h4>What I'd build first</h4><p style="margin:0">The metrics endpoint: it turns the counters that already exist into evidence, and every later step needs it to prove it helped.</p></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="interview">
+<div class="wrap">
+<h2>§19 Interview questions</h2>
+<p>Questions an interviewer asks about this design, with answers that point at the code.</p>
+<div class="qa">
+<details><summary>Why can't the engine thread just update the board when it finds a move?</summary><p>Only the UI thread may touch widgets and controllers. The engine callback calls <code>Executor::post</code>; the task runs on the UI thread through <code>Qt::QueuedConnection</code>. A reviewer checks one rule, “callbacks only post”, instead of auditing locks. Test: <code>Controller.EngineCallbackOnlyPosts</code>.</p></details>
+<details><summary>The user takes back a move while the engine is thinking. What happens to the reply?</summary><p>Undo bumps <code>generation_</code> and cancels pending searches. When the old reply's task runs, its captured generation no longer matches, so it is dropped (<code>game_controller.cpp:340</code>). Test: <code>Controller.UndoWhileEngineThinks</code>.</p></details>
+<details><summary>Why two threads per Stockfish, and how would you get it to one?</summary><p>A blocking read cannot time out, so the reader blocks and the worker waits on a queue with <code>pop_for</code>. With Asio, the read and a timer race (<code>a || b</code>) on one io thread and a strand; <code>AsioUciEngine</code> does exactly that.</p></details>
+<details><summary>How is the transposition table thread-safe without a lock?</summary><p>Each slot stores <code>check = key ^ data</code> next to <code>data</code>, both relaxed atomics. A reader accepts an entry only if <code>check ^ data == key</code>; a torn read fails the check and counts as a miss. Without the XOR the stress test failed 20 of 20 runs.</p></details>
+<details><summary>Eight threads search 4.5× more nodes but only reach depth 2× faster. Why?</summary><p>Lazy SMP threads mostly search the same tree; they help each other only through table hits and better move ordering. Extra nodes are partly duplicated work. It still pays: 4 threads beat 1 by +143 Elo.</p></details>
+<details><summary>Your NNUE is the more modern evaluator. Why is PeSTO the default?</summary><p>Because it was measured: NNUE lost −541 ±120 Elo in 200 games and runs at 600k vs 930k nodes/s. The network is under-trained. The fix is better data; the default changes only when an SPRT says so.</p></details>
+<details><summary>How do you prove a search feature is worth keeping?</summary><p>Turn it off with a feature flag and play an SPRT match. The TT won +151.7 Elo in 146 games; LMR +55.6; null-move pruning +5.6 without a decision. Node counts to depth 7 tell the same story: no TT 997,318 vs 141,574.</p></details>
+<details><summary>A client sends a frame header saying the payload is 4 GB.</summary><p><code>FrameDecoder</code> checks the length against 64 KiB before buffering anything, so the server closes the connection without allocating. Test: <code>NetServer.MalformedFramesCloseTheConnection</code>.</p></details>
+<details><summary>A spectator's connection is slow. Can it slow down the game?</summary><p>No. Each connection has a single writer coroutine and a send queue capped at 256; when it is full the spectator is disconnected and <code>slow_consumers</code> counts it. Test: <code>NetServer.SlowConsumerIsDisconnected</code>.</p></details>
+<details><summary>How do you avoid playing a move twice when the client retries?</summary><p>Every <code>Move</code> carries an idempotency key. <code>GameService</code> remembers keys; a repeat is answered with <code>duplicate = true</code> and not replayed. Reconnect resumes the session.</p></details>
+<details><summary>Save the game, then publish “game saved”. What can go wrong?</summary><p>A crash between the two loses the event; publishing first can announce a game that does not exist. The outbox writes the event in the same transaction, publishes later and marks it dispatched; consumers dedupe by event id.</p></details>
+<details><summary>Why is the plugin interface C and not C++?</summary><p>A vtable, <code>std::string</code> or an exception crossing a <code>.so</code> boundary ties host and plugin to one compiler and library. A C struct of function pointers stays stable; the major version is in the symbol name and <code>struct_size</code> allows appending.</p></details>
+<details><summary>How do you test a 10-minute clock without waiting 10 minutes?</summary><p>Nothing ticks: clocks compute remaining time from an injected <code>ClockSource</code>. Tests use <code>ManualClock</code> and advance it; the app's 100 ms timer only reads.</p></details>
+<details><summary>What is the biggest scaling limit, and what would you do?</summary><p>One mutex around <code>GameService</code>. Measure first (the counters exist, a round-trip timing does not), then lock per game, then shard servers by game.</p></details>
+</div>
+<div class="callout">
+<h3>Defend it</h3>
+<ul>
+<li><b>“Lazy SMP is naive.”</b> It is simple, has no shared tree state, and its gain is measured: +143 Elo at 4 threads.</li>
+<li><b>“Six threads for three engines is wasteful.”</b> They sleep on blocking calls, and the one-thread Asio version exists to compare.</li>
+<li><b>“One mutex in the server won't scale.”</b> Agreed; it is the first thing to shard once a measurement says it matters.</li>
+<li><b>“You shipped NNUE and don't use it.”</b> The SPRT said no. Shipping the measurement is the point.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<footer class="band alt">
+<div class="wrap">
+<p>ChessCpp system design, 5 December 2026. Built from the repository's code, ADRs, labs and threat model. Status: <span class="pill ex">exists</span> on <code>main</code> and tested; <span class="pill df">default</span> the configuration that ships; <span class="pill uv">unverified</span> in the repo but not run on this machine. Companion course guide: <a href="https://claude.ai/artifact/CCUdPPapLe3mXaBaSzVMMh">ChessCpp guide</a>.</p>
+</div>
+</footer>
+
+<script>
+{
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+const PILL = {ex: "exists", df: "default", uv: "unverified"};
+
+const C = [
+{id: "core", name: "chess_core", st: "ex", what: "The chess rules and notation as value types: positions, moves, games, FEN, SAN, UCI, PGN, perft. Depends on nothing.",
+ where: "`src/core/` (`position.hpp`, `movelist.hpp`, `game.hpp`, `pgn.hpp`, `validate.hpp`, `zobrist.hpp`)",
+ types: "`Position`, `Game`, `Bitboard`, `MoveList` / `PackedMove`, `read_pgn`, `check_position`, `CHESS_CHECK`",
+ pat: ["Value semantics, rule of zero: `Position`", "Strong type: `Bitboard`, also a range of squares", "`std::variant` + `std::visit`, `std::expected`: `pgn.cpp`, `Position::from_fen`", "Concepts `MoveSink`, `MoveRange` with deleted rvalue overloads: `move_query.hpp`", "Make/unmake with `UndoInfo` beside copy/make via `after()`", "Zobrist keys generated by a `consteval` SplitMix64: `zobrist.hpp`"],
+ thr: "None. Each search thread owns its own `Position` copy.",
+ io: "In: FEN, UCI, SAN, PGN text. Out: `legal_moves()`, game results, FEN.",
+ why: "Every layer needs exactly-right rules (N1) with no allocations in the hot path (N5), so this library has no dependencies at all.",
+ cost: "Two ways to play a move. Both measured ≈21 ns per move, so neither was removed.",
+ fail: "Bad text returns `std::expected` errors; a broken precondition hits `CHESS_CHECK`, which aborts in Release too (death tests).",
+ pit: "`make_move` skips the legality check: only feed it moves from `legal_moves()`.",
+ loc: "src/core/position.hpp:70-74",
+ code: String.raw`    // Plays a move that came from legal_moves(). (No legality check: fast.)
+    void make_move(const Move& m);
+    // Same, and returns what undo_move needs to take it back (make/unmake).
+    [[nodiscard]] UndoInfo do_move(const Move& m);
+    void undo_move(const Move& m, const UndoInfo& undo);`,
+ src: "`docs/labs/track02.md`, `src/core/position.hpp`"},
+
+{id: "util", name: "BlockingQueue and memory resources", st: "ex", what: "A bounded thread-safe queue, the one channel between threads, plus an arena and an object pool.",
+ where: "`src/util/blocking_queue.hpp`, `src/util/arena.hpp` (header-only, no target)",
+ types: "`BlockingQueue<T>`, `Arena`, `CountingResource`, `ObjectPool<T, N>`",
+ pat: ["Producer–consumer with backpressure: one mutex, `not_full_` and `not_empty_`", "Monotonic `std::pmr` memory resource: `Arena`"],
+ thr: "Any number of producers and consumers. Used by `UciEngine` (requests 256, lines 4096), `OwnEngine` and `OnlineGameController` (jobs 256).",
+ io: "In: `push`, `try_push`, `close`. Out: `pop`, `pop_for(timeout)`.",
+ why: "Bounded, so a fast producer waits instead of growing memory; `pop_for` is how a worker waits on a hung engine with a deadline.",
+ cost: "A lock per operation; not lock-free.",
+ fail: "`close()` wakes every waiter; `push` returns false after close, so shutdown never hangs.",
+ pit: "Notify after unlocking, and wait with a predicate (spurious wake-ups).",
+ loc: "src/util/blocking_queue.hpp:35-40",
+ code: String.raw`        std::unique_lock lock(mutex_);
+        not_full_.wait(lock, [&] { return closed_ || items_.size() < capacity_; });
+        if (closed_) return false;
+        items_.push_back(std::move(value));
+        lock.unlock();  // notify after unlocking so the woken thread doesn't block on the mutex
+        not_empty_.notify_one();`,
+ src: "`src/util/blocking_queue.hpp`"},
+
+{id: "platform", name: "ChildProcess", st: "ex", what: "Runs a child process connected by pipes, over CreateProcess on Windows and posix_spawn / fork+exec on POSIX.",
+ where: "`src/platform/process.hpp`, `process.cpp` (compiled into `chess_engine`)",
+ types: "`ChildProcess`, `SpawnOptions` (`before_exec` hook)",
+ pat: ["Pimpl: no `<windows.h>` or `<unistd.h>` in the header", "RAII: the destructor kills and reaps; move-only", "`std::expected` factory", "Bounded line length (64 KiB) against untrusted output"],
+ thr: "One thread may write while another reads; `kill()` from any thread unblocks `read_line()`.",
+ io: "In: `spawn(exe, args, options)`, `write_line`. Out: `read_line`, exit status.",
+ why: "Stockfish is a separate program, and the app must run on Windows and Linux with one API.",
+ cost: "Two platform implementations behind one header.",
+ fail: "`spawn` returns an error string; a dying child closes the pipe and `read_line` returns.",
+ pit: "`before_exec` runs between fork and exec: only async-signal-safe calls.",
+ loc: "src/platform/process.hpp:38-40",
+ code: String.raw`    static std::expected<ChildProcess, std::string> spawn(const std::filesystem::path& exe,
+                                                          const std::vector<std::string>& args = {},
+                                                          const SpawnOptions& options = {});`,
+ src: "`src/platform/process.hpp`"},
+
+{id: "engine", name: "IEngine and UciEngine", st: "df", what: "The engine port, and a client that drives Stockfish over UCI pipes. Stockfish is the default opponent, coach and analyst when found.",
+ where: "`src/engine/` (`engine.hpp`, `uci_engine.hpp/.cpp`, `uci.hpp`, `fake_engine.hpp`)",
+ types: "`IEngine`, `SearchRequest`, `SearchOutcome = std::expected<SearchResult, std::string>`, `UciEngine`, `FakeEngine`, `parse_info`",
+ pat: ["Interface with many implementations: UciEngine, FakeEngine, OwnEngine, AsioUciEngine, SwitchableEngine, CachingEngine, PluginEngine, ManualEngine", "Factory `start()` returning `std::expected`", "Producer–consumer: request and line queues", "`std::jthread` declared last: started last, joined first", "Supervision: kill and restart, counted by `restarts()`"],
+ thr: "Per engine a worker (sends commands, waits with `pop_for`, runs the callback) and a reader (blocks in `read_line`). `session_mutex_` guards the session.",
+ io: "In: `search_async`, `stop`, `cancel_pending`. Out: the callback, on the worker thread.",
+ why: "The worker must wait with a timeout; a blocking read cannot.",
+ cost: "Two threads per engine; the Asio twin needs one.",
+ fail: "No `bestmove` within movetime + 5 s: `stop`, 2 s more, then kill and restart. Invalid positions are refused before sending.",
+ pit: "The callback runs on the worker thread: post, never touch caller state.",
+ loc: "src/engine/engine.hpp:57-64",
+ code: String.raw`    virtual void search_async(SearchRequest request, SearchCallback done) = 0;
+
+    // Makes the running search finish early (it still reports its best move).
+    virtual void stop() = 0;
+
+    // Drops every queued search (their callbacks get "cancelled") and stops
+    // the running one.
+    virtual void cancel_pending() = 0;`,
+ src: "`src/engine/engine.hpp`, `src/engine/uci_engine.hpp`"},
+
+{id: "async", name: "Coroutines and AsioUciEngine", st: "ex", what: "Hand-written C++20 coroutines (Task, Generator, when_all/when_any), a thread pool, and the UCI client rewritten on Asio coroutines.",
+ where: "`src/async/` (`task.hpp`, `generator.hpp`, `when_all.hpp`, `thread_pool.hpp`, `asio_uci_engine.cpp`, `async_process.hpp`)",
+ types: "`Task<T>`, `Generator<T>`, `when_all`, `when_any`, `ThreadPool`, `AsioUciEngine`, `AsyncChildProcess`",
+ pat: ["Coroutines with symmetric transfer and structured concurrency", "Strand serialisation: no mutex on engine state", "Timeout as a race `a || b`; the loser is cancelled", "One writer coroutine drains a write queue", "Pimpl keeps `<asio.hpp>` out of the header"],
+ thr: "One io thread; all engine work on a strand. Callers post into a mutex-protected inbox.",
+ io: "Same `IEngine` contract as `UciEngine`.",
+ why: "Shows the same client with one thread instead of two, and timeouts without a second thread.",
+ cost: "Windows needs named overlapped pipes; stacks are harder to read in a debugger.",
+ fail: "A read that loses the race returns `Timeout`; the engine is restarted.",
+ pit: "`Generator` forbids `co_await`; coroutine parameters are taken by value to avoid dangling.",
+ loc: "src/async/asio_uci_engine.cpp:346-351",
+ code: String.raw`    asio::steady_timer timer(co_await asio::this_coro::executor, deadline);
+    auto result = co_await (asio::async_read_until(s->process->out(), asio::dynamic_buffer(s->read_buffer), '\n', use_tuple) ||
+                            timer.async_wait(use_tuple));
+    if (result.index() == 1) co_return std::unexpected(ReadError::Timeout);
+    const auto [ec, n] = std::get<0>(result);
+    if (ec) co_return std::unexpected(ReadError::Closed);  // eof, broken pipe, or cancelled`,
+ src: "`src/async/asio_uci_engine.hpp`, test `AsioEngine.AHungSearchTimesOutAndTheEngineIsRestarted`"},
+
+{id: "app", name: "GameController and the app layer", st: "ex", what: "Qt-free application logic: game, lessons, coach, clocks, undo/redo, settings, games DB, online play, driven through injected ports.",
+ where: "`src/app/` (`game_controller.hpp/.cpp`, `executor.hpp`, `commands.hpp`, `clock.hpp`, `switchable_engine.hpp`, `games_controller.hpp`)",
+ types: "`GameController`, `GameState`, `can_transition`, `Executor`, `CommandHistory`, `ClockSource`, `SwitchableEngine`, `CachingEngine`, `OnlineGameController`",
+ pat: ["State machine: `GameState` + `can_transition`", "Command: `MoveCommand` on done and undone stacks", "Observer: `GameListener`, `LessonListener`, `OnlineListener`", "Ports and adapters: `IEngine`, `Executor`, `ClockSource`, `SettingsStore`", "Generation counter against stale results", "Decorator: `CachingEngine`"],
+ thr: "Owner thread only (the UI thread in the app); not thread-safe by design. Engine callbacks only `executor_.post(...)`.",
+ io: "In: commands from the UI, posted engine results. Out: listener notifications.",
+ why: "Logic without Qt runs over 30 controller tests in milliseconds without a display (ADR 0001).",
+ cost: "An extra layer of indirection; notifications must be designed against re-entrancy.",
+ fail: "An engine error reaches `GameListener::engine_error` and pauses the game; stale results are dropped.",
+ pit: "Every path that abandons engine work must bump `generation_`.",
+ loc: "src/app/game_controller.cpp:326-334",
+ code: String.raw`    const auto generation = generation_;
+    const auto started = clock_source_.now();
+    player_.search_async(
+        {.fen = record_.game.position().fen(), .movetime = movetime, .multipv = 1, .strength = level.strength},
+        [this, generation, started](SearchOutcome outcome) {
+            executor_.post([this, generation, started, outcome = std::move(outcome)] {
+                on_engine_result(generation, started, outcome);
+            });`,
+ src: "`docs/adr/0001` to `0004`, `docs/architecture.md`"},
+
+{id: "ui", name: "Qt front end", st: "ex", what: "The Qt 6 Widgets front end; the only folder that includes Qt. It presents and binds to the controllers.",
+ where: "`src/ui/` (`main.cpp`, `main_window.hpp`, `qt_executor.hpp`, `board_widget.hpp`, `move_list_model.hpp`)",
+ types: "`MainWindow`, `QtExecutor`, `QtSettingsStore`, `BoardWidget`, `MoveListModel`, `EvalBar`, `GamesPanel`, `OnlineDialog`",
+ pat: ["Adapters for the app ports: `QtExecutor`, `QtSettingsStore`", "Model–view: `MoveListModel` with precise insert/remove signals", "Graceful degradation: `CHESSCPP_HAS_GAMES_DB`, `CHESSCPP_HAS_ONLINE`", "Ordered shutdown in `~MainWindow`"],
+ thr: "The UI thread owns every widget and controller; a 100 ms QTimer calls `tick()`.",
+ io: "In: mouse and keyboard, posted tasks. Out: calls into controllers.",
+ why: "Keeps Qt at the edge so the rest of the app is testable and portable.",
+ cost: "Two notification systems side by side: app listeners and Qt signals.",
+ fail: "No Stockfish: `OwnEngine` stand-ins take over. The crash handler is installed from the environment.",
+ pit: "Running the task directly in `post` (the stub) runs it on the engine thread.",
+ loc: "src/ui/qt_executor.hpp:21-25",
+ code: String.raw`    void post(Task task) override {
+        // BEGIN SOLUTION(track7): Queue the task to the context object's thread (Qt::QueuedConnection), never run it here.
+        QMetaObject::invokeMethod(context_, std::move(task), Qt::QueuedConnection);
+        // STUB task();  // wrong on purpose: runs on the caller's (engine) thread
+        // END SOLUTION`,
+ src: "`src/ui/main.cpp`, test `QtExecutor.TasksPostedFromAnotherThreadRunOnTheOwnerThread`"},
+
+{id: "storage", name: "Game database", st: "ex", what: "SQLite and PostgreSQL repositories behind one interface, with migrations, a transactional outbox, an LRU analysis cache and a connection pool.",
+ where: "`src/storage/` (`repository.hpp`, `sqlite_repository.cpp`, `sqlite.hpp`, `migrations.hpp`, `outbox.hpp`, `analysis_cache.hpp`)",
+ types: "`GameRepository`, `SqliteRepository`, `Transaction`, `migrate`, `OutboxDispatcher`, `IdempotentConsumer`, `AnalysisCache`, `ConnectionPool`",
+ pat: ["Repository with one contract test for both backends", "Unit of work: `Transaction` scope guard, nested by SAVEPOINT", "Versioned migrations, one transaction each", "Transactional outbox + idempotent consumer", "LRU: `std::list` + `unordered_map` with `splice`", "RAII lease from the connection pool"],
+ thr: "One connection per thread at a time; `AnalysisCache` is thread-safe; the dispatcher runs on its own polling thread or timer.",
+ io: "In: games, positions, analysis. Out: `Result<T> = std::expected<T, DbError>`.",
+ why: "A finished game and its event must be stored together or not at all (N9).",
+ cost: "At-least-once delivery; consumers must dedupe. FEN keys make `positions` the largest table.",
+ fail: "`~Transaction` rolls back; a newer schema is refused; errors carry stable codes.",
+ pit: "Destructors never report errors: call `commit()` and check it.",
+ loc: "src/storage/sqlite_repository.cpp:86-96 (abridged)",
+ code: String.raw`    auto insert_event = statement("INSERT INTO outbox(topic, payload) VALUES (?, ?)");
+    if (!insert_event) return std::unexpected(insert_event.error());
+    ...
+    if (auto r = tx->commit(); !r) return std::unexpected(r.error());`,
+ src: "`src/storage/outbox.hpp`, `docs/labs/track12.md`"},
+
+{id: "net", name: "Online play server and client", st: "ex", what: "A versioned wire protocol with three codecs, a GameService without networking, an Asio coroutine server and client with TLS, HTTP and WebSocket, discovery, and a gRPC analysis service.",
+ where: "`src/net/` (`protocol.hpp`, `codec_binary.cpp`, `frame.hpp`, `game_service.hpp`, `server.hpp`, `client.hpp`, `resilience.hpp`, `auth.hpp`)",
+ types: "`Message`, `Envelope`, `FrameDecoder`, `GameService`, `ChessServer`, `ChessClient`, `TokenBucket`, `Backoff`, `SessionStore`, `AnalysisService`",
+ pat: ["Versioned protocol: append-only messages, stable error codes", "Generic codecs over `fields()` with `std::visit` + `std::apply`", "Pure logic apart from I/O: `GameService`, `TokenBucket`, `Backoff`", "One coroutine per connection on a strand", "Bounded send queue, single writer", "Token bucket; exponential backoff with jitter; idempotency keys"],
+ thr: "Server: `options.threads` io threads, a strand per connection, `hash_pool{2}` for PBKDF2. Client: one io thread, a blocking API with timeouts.",
+ io: "In: frames, HTTP, WebSocket. Out: replies, notices, outbox events.",
+ why: "TCP is a byte stream and peers are hostile: every input is bounded (N6, N7).",
+ cost: "`GameService` sits behind one mutex, so all games on a server serialize.",
+ fail: "Malformed frame: close. Over the rate: `RateLimited`. Slow reader: disconnect. Reconnect resumes the session.",
+ pit: "Check the length before buffering; never renumber an `ErrorCode`.",
+ loc: "src/net/codec_binary.cpp:141-148",
+ code: String.raw`    out.push_back(static_cast<char>(ProtocolVersion));
+    std::visit(
+        [&](const auto& msg) {
+            out.push_back(static_cast<char>(std::decay_t<decltype(msg)>::id));
+            put_varint(out, envelope.request_id);
+            std::apply([&](const auto&... field) { (put(out, field), ...); }, msg.fields());
+        },
+        envelope.body);`,
+ src: "`src/net/server.hpp`, `docs/labs/track08.md`, `docs/security/threat-model.md`"},
+
+{id: "daemon", name: "chess_analyzerd", st: "ex", what: "The Linux analysis daemon: one epoll loop over a Unix-socket line protocol, dlopen plugins behind a C ABI, an mmap'ed opening book, systemd integration and a supervisor.",
+ where: "`src/daemon/` (`event_loop.hpp`, `server.hpp`, `protocol.hpp`, `plugin_abi.h`, `plugin_host.cpp`, `supervisor.hpp`, `systemd.hpp`)",
+ types: "`EventLoop`, `UniqueFd`, `chess_plugin_v1`, `PluginHost`, `PluginEngine`, `Server`, `LineBuffer`",
+ pat: ["Reactor over epoll: sockets, signalfd, timerfd, eventfd, pidfd", "RAII file descriptors, O_CLOEXEC everywhere", "Versioned C plugin ABI", "Book format checked by `static_assert` on layout, read through mmap", "Supervisor with exponential backoff; socket activation and `sd_notify` by hand"],
+ thr: "Only the loop thread touches clients; engine results come back through a `CompletionQueue` and an eventfd.",
+ io: "In: `analyze`, `book`, `eval`, `stats` lines. Out: `ok …` / `err …` lines in request order.",
+ why: "Linux systems programming in one place: one thread, no locks on client state.",
+ cost: "Linux only.",
+ fail: "Engine killed with SIGKILL: error replies and a restart; a killed worker is restarted by the supervisor.",
+ pit: "Member order matters: the plugin's functions must go before `dlclose`.",
+ loc: "src/daemon/plugin_host.cpp:44-50",
+ code: String.raw`    void* sym = dlsym(plugin.handle_.get(), CHESS_PLUGIN_ENTRY_SYMBOL);
+    if (!sym) return std::unexpected(path.string() + ": no " CHESS_PLUGIN_ENTRY_SYMBOL " (not a ChessCpp plugin, or built for another ABI)");
+    // POSIX guarantees that a data pointer from dlsym converts to a function pointer.
+    const auto entry = reinterpret_cast<chess_plugin_entry_fn>(sym);
+    const chess_plugin_v1* api = entry(CHESS_PLUGIN_ABI_MAJOR);
+    if (!api) return std::unexpected(path.string() + ": plugin refused ABI version " + std::to_string(CHESS_PLUGIN_ABI_MAJOR));
+    if (api->abi_major != CHESS_PLUGIN_ABI_MAJOR) {`,
+ src: "`docs/labs/track06.md`, `src/daemon/server.hpp`"},
+
+{id: "search", name: "Our engine", st: "ex", what: "Alpha-beta search with Lazy SMP, a lock-free transposition table, pluggable evaluation, time management and a UCI server.",
+ where: "`src/search/` (`search.hpp/.cpp`, `tt.hpp/.cpp`, `evaluator.hpp`, `nnue_evaluator.hpp`, `own_engine.hpp`, `uci_server.hpp`)",
+ types: "`Search`, `Options`, `Features`, `Limits`, `TranspositionTable`, `Evaluator`, `PestoEvaluator`, `NnueEvaluator`, `OwnEngine`, `UciServer`",
+ pat: ["Strategy with `clone()` per thread: `Evaluator`", "Adapter: `OwnEngine` puts `Search` behind `IEngine`", "Lazy SMP: same root, shared TT only", "Lock-free TT with an XOR check", "Feature flags for A/B measurement"],
+ thr: "`Search::go` runs the main worker plus threads − 1 helper jthreads; an atomic stop flag ends them.",
+ io: "In: FEN, limits. Out: best move, score, PV, info per depth.",
+ why: "An engine we can measure and change: each feature can be switched off and tested by SPRT (N12).",
+ cost: "A torn TT entry is lost; 8 threads reach depth only 2× faster.",
+ fail: "NNUE missing or invalid: falls back to PeSTO.",
+ pit: "One thread must stay deterministic (bench 1,138,925 nodes); a speed-only change must not move it.",
+ loc: "src/search/tt.cpp:68-73",
+ code: String.raw`    for (const Slot& slot : bucket(key).entries) {
+        const std::uint64_t data = slot.data.load(std::memory_order_relaxed);
+        const std::uint64_t check = slot.check.load(std::memory_order_relaxed);
+        if (data != 0 && (check ^ data) == key)
+            return TTEntry{decode_move(data), score_of(data), depth_of(data), bound_of(data)};
+    }`,
+ src: "`docs/labs/track09.md`, `src/search/tt.hpp`"},
+
+{id: "match", name: "Match runner and SPRT", st: "ex", what: "Engine-vs-engine matches with paired openings and adjudication, plus Elo and SPRT statistics.",
+ where: "`src/match/` (`match.hpp/.cpp`, `sprt.hpp`), exe `chess_match`",
+ types: "`Player`, `Settings`, `MatchResult`, `run_match`, `play_game`, `WDL`, `estimate_elo`, `sprt_llr`, `sprt_decide`",
+ pat: ["Factory per concurrent game: `Player::make`", "Works with any `IEngine`", "Progress callback", "Exceptions captured as `std::exception_ptr` and rethrown after join", "Early stop through an atomic `done`"],
+ thr: "`settings.concurrency` jthreads pull games; a mutex guards results.",
+ io: "In: two player specs, openings, SPRT bounds. Out: W/D/L, Elo, a decision.",
+ why: "A change ships only if the statistics say it is better.",
+ cost: "Many games: the TT test needed 146.",
+ fail: "A worker's exception stops the others and is rethrown on the caller.",
+ pit: "One engine per concurrent game, never shared.",
+ loc: "src/match/match.cpp:167-171",
+ code: String.raw`    {
+        std::vector<std::jthread> threads;
+        for (int i = 0; i < std::max(1, settings.concurrency); ++i) threads.emplace_back(worker);
+    }
+    if (failure) std::rethrow_exception(failure);`,
+ src: "`src/match/match.hpp`, `docs/labs/track09.md`"},
+
+{id: "nnue", name: "NNUE evaluator", st: "ex", what: "A quantized network 768 → 2×256 → 32 → 1 with scalar and AVX2 kernels picked at run time, incremental accumulators, and batched CPU and optional CUDA paths.",
+ where: "`src/nnue/` (`network.hpp`, `evaluator.hpp/.cpp`, `layout.hpp`, `features.hpp`, `batch.hpp`, `cpu.hpp`, `cuda/`)",
+ types: "`Network`, `load`, `LoadError`, `Evaluator`, `Accumulator`, `Backend`, `PositionBatch`, `cpu_features`",
+ pat: ["CPU dispatch through a function-pointer table", "Incremental accumulator update", "Structure of arrays for batches", "Immutable network shared by `shared_ptr<const Network>`", "Versioned file “CCNN” with an FNV-1a checksum", "Pimpl over CUDA"],
+ thr: "None inside; one `Evaluator` per search thread over one shared `Network`.",
+ io: "In: a network file, positions and moves. Out: a score in centipawns.",
+ why: "Evaluation must be cheap enough inside search: incremental 1,350 ns with AVX2 vs 8,789 ns scalar.",
+ cost: "The current network loses −541 Elo to PeSTO and is slower (600k vs 930k nodes/s); the batch path loses to one-by-one AVX2 on a CPU.",
+ fail: "`LoadError` on bad files; `std::invalid_argument` for a null network or a missing backend.",
+ pit: "`emplace_back` may reallocate: take references only after it.",
+ loc: "src/nnue/evaluator.cpp:95-104 (abridged)",
+ code: String.raw`    const DirtyPieces dirty = dirty_pieces(before, m);
+    stack_.emplace_back();  // may reallocate: take references only after this line
+    const Frame& parent = stack_[stack_.size() - 2];
+    Frame& child = stack_.back();
+    for (const Color perspective : {Color::White, Color::Black}) {
+        ...
+        kernels_->update(parent.acc.values[p].data(), child.acc.values[p].data(), net_->ft_weights.data(),
+                         d.added.data(), d.n_added, d.removed.data(), d.n_removed);`,
+ src: "`docs/labs/track10.md`, `docs/labs/track09.md`"},
+
+{id: "python", name: "Python bindings", st: "ex", what: "`import chesscpp`: Position, perft and the NNUE network and evaluator, with zero-copy NumPy planes.",
+ where: "`src/python/module.cpp` (pybind11 target `chesscpp_python`)",
+ types: "`Planes`, `Position`, `PyNetwork`, `nnue::Evaluator`, `FenError`",
+ pat: ["Ownership by `shared_ptr` across the language boundary", "Exception translation: `FenError` is a `ValueError`", "Buffer protocol: (12, 8, 8) float32 without a copy", "GIL released around long C++ loops"],
+ thr: "Releasing the GIL lets other Python threads run during perft and batch evaluation.",
+ io: "In: Python objects. Out: NumPy arrays, ints, Python exceptions.",
+ why: "Train the network in Python against the very C++ code that runs it (F10).",
+ cost: "pybind11 must be present; the pytest suite runs under label `track10`.",
+ fail: "C++ errors become specific Python exceptions.",
+ pit: "Inside `gil_scoped_release`, touch no Python objects.",
+ loc: "src/python/module.cpp:222-228",
+ code: String.raw`            std::vector<std::int32_t> out(positions.size());
+            {
+                py::gil_scoped_release release;
+                if (batched) {
+                    nnue::PositionBatch batch(std::max<std::size_t>(positions.size(), 1));
+                    for (const Position& p : positions) batch.add(p);
+                    nnue::evaluate_batch_cpu(e.network(), batch, out);`,
+ src: "`src/python/module.cpp`"},
+
+{id: "security", name: "Security primitives", st: "ex", what: "Checked arithmetic and bounded parsing, secrets, a Linux sandbox for the engine child, an opt-in crash handler and hardened TLS contexts.",
+ where: "`src/security/` (`bounded.hpp`, `sandbox.hpp`, `secrets.hpp`, `crash_handler.hpp`, `tls_config.hpp`)",
+ types: "`checked_add`, `parse_uint`, `ByteReader`, `DepthGuard`, `Sandbox`, `SandboxPolicy`, `Secret`, `load_secret`, `harden_server_context`",
+ pat: ["Checked arithmetic returning `std::optional`", "Sandbox hooked into `SpawnOptions::before_exec`: namespaces, capability drop, no_new_privs, seccomp-bpf", "RAII wiping of secrets, constant-time compare", "Opt-in crash reporting"],
+ thr: "None; `Sandbox::apply()` runs between fork and exec and makes only system calls.",
+ io: "In: untrusted bytes, policies, key files. Out: checked values, a confined child, TLS contexts.",
+ why: "Hostile input must be bounded (N6) and engine output is a trust boundary (TB2).",
+ cost: "The sandbox is Linux only; a Windows sandbox is an open item.",
+ fail: "A forbidden syscall kills the child; overflow returns `std::nullopt`.",
+ pit: "Test before you add: signed overflow is undefined behaviour.",
+ loc: "src/security/bounded.hpp:36-42",
+ code: String.raw`constexpr std::optional<T> checked_add(T a, T b) {
+    // BEGIN SOLUTION(track11): Return a + b, or std::nullopt if it would overflow (test before you add: signed overflow is UB).
+    if constexpr (std::is_signed_v<T>) {
+        if (b > 0 && a > std::numeric_limits<T>::max() - b) return std::nullopt;
+        if (b < 0 && a < std::numeric_limits<T>::min() - b) return std::nullopt;
+    } else {
+        if (a > std::numeric_limits<T>::max() - b) return std::nullopt;`,
+ src: "`docs/security/threat-model.md`, `docs/labs/track11.md`"}
+];
+
+const P = [
+["Ports and adapters", "`Executor`, `IEngine`, `ClockSource`, `SettingsStore`; Qt adapters in `ui`", "app logic tests without Qt or threads", "one more layer to read", "app"],
+["Generation counter", "`game_controller.cpp:340`", "drops results for a position that no longer exists", "every abandon path must bump it", "app"],
+["State machine", "`GameState`, `can_transition`", "only legal commands per state", "a table to keep in step", "app"],
+["Command (undo/redo)", "`commands.hpp`", "records what happened and the clock", "redo dropped if re-execution fails", "app"],
+["Observer", "`GameListener`, `LessonListener`, `OnlineListener`", "UI follows the controller", "re-entrancy must be designed", "app"],
+["Decorator", "`CachingEngine`", "cached coach analysis behind `IEngine`", "callbacks on engine threads need their own connection", "app"],
+["Adapter", "`QtExecutor`, `QtSettingsStore`, `OwnEngine`", "plugs Qt or Search into a port", "thin glue code per port", "ui"],
+["Model–view", "`MoveListModel`", "precise insert/remove signals", "Qt model rules to follow", "ui"],
+["Producer–consumer", "`BlockingQueue` in UciEngine, OwnEngine, OnlineGameController", "backpressure; the only channel between threads", "a lock per operation", "util"],
+["Supervision", "`UciEngine` restart, `run_supervisor`", "hung or crashed children are replaced", "timeouts to tune", "engine"],
+["Pimpl", "`process.hpp`, `asio_uci_engine.hpp`, server, client, CUDA", "keeps OS, Asio and CUDA headers private", "an allocation and an indirection", "platform"],
+["RAII", "`ChildProcess`, `UniqueFd`, `Transaction`, jthreads", "nothing leaks on error paths", "member order matters", "platform"],
+["Strand", "`AsioUciEngine`, server connections", "no mutex on per-connection state", "all work on the strand's executor", "async"],
+["Timeout as a race", "`a || b` awaitable operators", "a read and a timer; the loser is cancelled", "needs Asio's experimental operators", "async"],
+["Strategy + prototype", "`Evaluator::clone()`", "per-thread evaluation state", "virtual call per evaluation", "search"],
+["Lazy SMP", "`Search::go`", "simple parallel search", "duplicated work: 2.0× to depth at 8 threads", "search"],
+["Checksummed lock-free slot", "`tt.cpp` XOR check", "no lock, no CAS", "rare lost entries", "search"],
+["Repository + contract test", "`GameRepository`, `TEST_P(RepositoryContract, …)`", "SQLite and PostgreSQL behave the same", "lowest common denominator API", "storage"],
+["Unit of work (scope guard)", "`Transaction`", "rollback unless committed; SAVEPOINT nesting", "errors from commit must be checked", "storage"],
+["Transactional outbox", "`outbox.hpp`, `add_game`", "event and game stored together", "at-least-once; consumers dedupe", "storage"],
+["Versioned protocol, generic codecs", "`protocol.hpp`, `codec_binary.cpp`", "three codecs from one `fields()` list", "append-only messages forever", "net"],
+["Token bucket", "`resilience.hpp`", "one client cannot starve others", "legitimate bursts over 100 refused", "net"],
+["Idempotency key", "`GameService` Move handling", "retries are safe", "keys to remember per game", "net"],
+["Reactor", "`EventLoop` over epoll", "one thread serves every client", "no blocking call allowed on the loop", "daemon"],
+["C ABI plugin", "`plugin_abi.h`, `plugin_host.cpp`", "plugins survive compiler changes", "no C++ types across the boundary", "daemon"],
+["CPU dispatch", "NNUE `Kernels` table, `kernels_avx2.cpp`", "AVX2 when present, scalar otherwise", "an indirect call per kernel", "nnue"],
+["Checked arithmetic", "`bounded.hpp`", "overflow is a value, not UB", "`std::optional` at every call", "security"]
+];
+
+const byId = Object.fromEntries(C.map(c => [c.id, c]));
+const pill = st => '<span class="pill ' + st + '">' + PILL[st] + '</span>';
+
+document.getElementById("comp-table").innerHTML =
+  "<thead><tr><th>ID</th><th>Module</th><th>Status</th><th>What</th><th>Threads</th></tr></thead><tbody>" +
+  C.map(c => '<tr><td><a href="#c-' + c.id + '" class="badge">' + esc(c.id) + '</a></td><td>' + esc(c.name) + '</td><td>' + pill(c.st) + '</td><td>' + md(c.what) + '</td><td>' + md(c.thr) + '</td></tr>').join("") + "</tbody>";
+
+const kv = (k, v) => '<dt>' + k + '</dt><dd>' + v + '</dd>';
+document.getElementById("cards").innerHTML = C.map((c, i) =>
+  '<details class="card" id="c-' + c.id + '"' + (i === 0 ? " open" : "") + '><summary><span class="badge">' + esc(c.id) + '</span><b>' + esc(c.name) + '</b>' + pill(c.st) +
+  '<span class="what">' + md(c.what) + '</span></summary><div class="cbody"><dl class="kv">' +
+  kv("What", md(c.what)) + kv("Where", md(c.where)) + kv("Key types", md(c.types)) +
+  kv("Patterns", "<ul>" + c.pat.map(p => "<li>" + md(p) + "</li>").join("") + "</ul>") +
+  kv("Threads", md(c.thr)) + kv("Interfaces", md(c.io)) + kv("Why here", md(c.why)) +
+  kv("Cost", md(c.cost)) + kv("On failure", md(c.fail)) + kv("Pitfall", md(c.pit)) +
+  '</dl><pre><button class="copy" data-c="code-' + c.id + '">Copy</button><code id="code-' + c.id + '">' + esc(c.code) + '</code></pre>' +
+  '<p class="src">' + esc(c.loc) + '. Source: ' + md(c.src) + '</p></div></details>').join("");
+
+document.getElementById("pat-table").innerHTML =
+  "<thead><tr><th>Pattern</th><th>Where</th><th>Why</th><th>Cost</th><th>Card</th></tr></thead><tbody>" +
+  P.map(r => '<tr><td>' + esc(r[0]) + '</td><td>' + md(r[1]) + '</td><td>' + md(r[2]) + '</td><td>' + md(r[3]) +
+    '</td><td><a href="#c-' + r[4] + '" class="badge">' + esc(r[4]) + '</a></td></tr>').join("") + "</tbody>";
+
+document.addEventListener("click", e => {
+  const a = e.target.closest('a[href^="#c-"]');
+  if (a) { const d = document.getElementById(a.getAttribute("href").slice(1)); if (d) d.open = true; }
+});
+
+for (const t of document.querySelectorAll("table.stack")) {
+  const heads = [...t.querySelectorAll("thead th")].map(th => th.textContent.trim());
+  for (const tr of t.querySelectorAll("tbody tr"))
+    [...tr.children].forEach((td, i) => {
+      if (heads[i]) td.setAttribute("data-l", heads[i]);
+      const v = document.createElement("span");
+      v.className = "v";
+      while (td.firstChild) v.appendChild(td.firstChild);
+      td.appendChild(v);
+    });
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button.copy");
+  if (!b) return;
+  const src = document.getElementById(b.dataset.c);
+  if (!src) return;
+  try {
+    await navigator.clipboard.writeText(src.textContent);
+    b.textContent = "Copied";
+  } catch (err) {
+    b.textContent = "Copy failed";
+  }
+  setTimeout(() => { b.textContent = "Copy"; }, 1500);
+});
+}
+</script>
+</body>
+</html>

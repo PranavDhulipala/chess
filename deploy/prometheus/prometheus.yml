@@ -1,0 +1,35 @@
+# deploy/prometheus/prometheus.yml: scrape chess_server and load the SLO rules.
+#
+# UNVERIFIED: not run (no Docker available). Syntax-checked as YAML only;
+# run `promtool check config deploy/prometheus/prometheus.yml` where promtool exists.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    stack: chesscpp
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: chess_server
+    scrape_interval: 5s
+    scrape_timeout: 4s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["chess_server:7878"]
+        labels:
+          service: chess_server
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+# No Alertmanager in this stack: alerts are visible at
+# http://localhost:9090/alerts and on the Grafana dashboard. To route them,
+# add an alertmanager service and:
+# alerting:
+#   alertmanagers:
+#     - static_configs:
+#         - targets: ["alertmanager:9093"]

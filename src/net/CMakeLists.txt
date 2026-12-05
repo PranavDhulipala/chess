@@ -25,6 +25,10 @@ if(NOT OpenSSL_FOUND OR NOT TARGET nlohmann_json::nlohmann_json)
     message(STATUS "OpenSSL or nlohmann-json not found: skipping chess_net (track 8)")
     return()
 endif()
+if(NOT TARGET chess_ops_server)
+    message(STATUS "chess_ops (track 12) not built: skipping chess_net (track 8)")
+    return()
+endif()
 
 add_library(chess_net
     frame.cpp
@@ -39,7 +43,7 @@ add_library(chess_net
     client.cpp
 )
 target_link_libraries(chess_net
-    PUBLIC chess_core chess_storage chess_asio_engine
+    PUBLIC chess_core chess_storage chess_asio_engine chess_ops  # chess_ops: track 12 (metrics, logs, traces)
     PRIVATE chess_tls OpenSSL::SSL OpenSSL::Crypto nlohmann_json::nlohmann_json)  # chess_tls: track 11
 if(MSVC)
     # Asio's coroutine-heavy translation units exceed the default object size.
@@ -51,7 +55,10 @@ endif()
 set(CHESSCPP_HAS_NET ON PARENT_SCOPE)
 
 add_executable(chess_server "${PROJECT_SOURCE_DIR}/apps/chess_server.cpp")
-target_link_libraries(chess_server PRIVATE chess_net)
+target_link_libraries(chess_server PRIVATE chess_net chess_ops_server)
+# Track 12: the load generator (docs/labs/track12-ops.md).
+add_executable(chess_load "${PROJECT_SOURCE_DIR}/apps/chess_load.cpp")
+target_link_libraries(chess_load PRIVATE chess_net)
 add_executable(chess_client "${PROJECT_SOURCE_DIR}/apps/chess_client.cpp")
 target_link_libraries(chess_client PRIVATE chess_net)
 # Lab (docs/labs/track08.md): Nagle's algorithm vs. TCP_NODELAY.

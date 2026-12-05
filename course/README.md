@@ -53,7 +53,7 @@ order, but the roadmap order builds up best.
 | 9. Your own engine: alpha-beta, TT, Lazy SMP, UCI, SPRT matches | [track09.md](track09.md) | ✅ |
 | 10. SIMD, GPU and Python: NNUE evaluator, AVX2, batching (CUDA optional), pybind11 | [track10.md](track10.md) | ✅ (CUDA path untested without a GPU) |
 | 11. Security and release engineering (sandbox, fuzzing: Linux) | [track11.md](track11.md) | ✅ |
-| 12. Persistence and API design | [track12.md](track12.md) | ✅ part 1 (ops not yet) |
+| 12. Persistence, API design and production operations | [track12.md](track12.md) | ✅ |
 
 The rest follow [ROADMAP.md](../ROADMAP.md) and are added track by track.
 
