@@ -77,7 +77,7 @@ TEST(PgnReader, ReadsTheOperaGame) {
     EXPECT_EQ(game->moves[16].comment, "Black is in what's like a zugzwang position here.");  // newline collapsed
     EXPECT_EQ(game->moves[18].nags, std::vector<int>{1});  // 10. Nxb5!
 
-    const Game played = to_game(*game);
+    const Game played = game_from_pgn(*game);
     EXPECT_EQ(played.result().reason, EndReason::Checkmate);
 }
 
@@ -177,6 +177,6 @@ TEST(PgnRoundTrip, RandomGames) {
         ASSERT_TRUE(back.has_value()) << to_string(back.error()) << '\n' << write_pgn(pgn);
         EXPECT_EQ(back->moves, pgn.moves);
         EXPECT_EQ(back->result, pgn.result);
-        EXPECT_EQ(to_game(*back).position(), game.position());
+        EXPECT_EQ(game_from_pgn(*back).position(), game.position());
     }
 }

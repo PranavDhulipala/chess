@@ -421,10 +421,18 @@ PgnGame to_pgn(const Game& game, std::vector<PgnTag> tags) {
     return pgn;
 }
 
-Game to_game(const PgnGame& pgn) {
+Game game_from_pgn(const PgnGame& pgn) {
     Game game(pgn.start);
     for (const PgnMove& m : pgn.moves) game.play(m.move);
     return game;
+}
+
+// Defining a deprecated function is not a use of it: no warning here.
+Game to_game(const PgnGame& pgn) {
+    // BEGIN SOLUTION(track12): Keep the deprecated to_game working as a thin wrapper over its replacement.
+    return game_from_pgn(pgn);
+    // STUB return Game(pgn.start);
+    // END SOLUTION
 }
 
 }  // namespace chess
