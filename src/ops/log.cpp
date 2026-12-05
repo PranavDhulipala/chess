@@ -85,7 +85,7 @@ Logger::Sink Logger::stderr_sink() {
     };
 }
 
-std::string Logger::format_line(Level level, std::string_view msg, std::initializer_list<Field> fields) const {
+std::string Logger::format_line(Level level, std::string_view msg, std::span<const Field> fields) const {
     const auto now = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
     const TraceContext& ctx = current_context();
     std::string line;
@@ -124,7 +124,7 @@ std::string Logger::format_line(Level level, std::string_view msg, std::initiali
     return line;
 }
 
-void Logger::log(Level level, std::string_view msg, std::initializer_list<Field> fields) {
+void Logger::log(Level level, std::string_view msg, std::span<const Field> fields) {
     if (!enabled(level) || !sink_) return;
     sink_(format_line(level, msg, fields));
 }

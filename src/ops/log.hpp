@@ -18,6 +18,7 @@
 #include <functional>
 #include <initializer_list>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -84,14 +85,17 @@ public:
     void set_level(Level level) { min_level_ = level; }
     LogFormat format() const { return format_; }
 
-    void log(Level level, std::string_view msg, std::initializer_list<Field> fields = {});
+    void log(Level level, std::string_view msg, std::initializer_list<Field> fields = {}) {
+        log(level, msg, std::span<const Field>(fields.begin(), fields.size()));
+    }
+    void log(Level level, std::string_view msg, std::span<const Field> fields);
     void debug(std::string_view msg, std::initializer_list<Field> fields = {}) { log(Level::Debug, msg, fields); }
     void info(std::string_view msg, std::initializer_list<Field> fields = {}) { log(Level::Info, msg, fields); }
     void warn(std::string_view msg, std::initializer_list<Field> fields = {}) { log(Level::Warn, msg, fields); }
     void error(std::string_view msg, std::initializer_list<Field> fields = {}) { log(Level::Error, msg, fields); }
 
     // The line log() would write (exposed for the tests and for span export).
-    std::string format_line(Level level, std::string_view msg, std::initializer_list<Field> fields) const;
+    std::string format_line(Level level, std::string_view msg, std::span<const Field> fields) const;
 
 private:
     Sink sink_;
