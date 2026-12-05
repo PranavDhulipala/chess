@@ -94,6 +94,9 @@ chess_test(chess_tests track0 tests/core_tests.cpp)
 chess_test(engine_tests track4 tests/engine_tests.cpp)
 chess_test(app_tests track7 tests/app_tests.cpp)
 
+# Track 12: persistence (chess_storage, chess_db, storage_tests); needs SQLite.
+add_subdirectory(src/storage)
+
 # ---------------------------------------------------------------------------
 # The Qt 6 desktop app
 # ---------------------------------------------------------------------------
