@@ -339,10 +339,10 @@ QWidget* MainWindow::buildPlayTab() {
     layout->addWidget(moves_, 2);
 
     auto* nav = new QHBoxLayout;
-    nav_first_ = new QPushButton(QStringLiteral("⏮"));
+    nav_first_ = new QPushButton(QStringLiteral("|◀"));
     nav_prev_ = new QPushButton(QStringLiteral("◀"));
     nav_next_ = new QPushButton(QStringLiteral("▶"));
-    nav_last_ = new QPushButton(QStringLiteral("⏭"));
+    nav_last_ = new QPushButton(QStringLiteral("▶|"));
     for (auto* b : {nav_first_, nav_prev_, nav_next_, nav_last_}) nav->addWidget(b);
     nav_first_->setToolTip(tr("Start of the game (Home)"));
     nav_prev_->setToolTip(tr("Previous move (Left arrow)"));
@@ -1061,7 +1061,7 @@ void MainWindow::refreshStatus() {
         else text = tr("%1 to move: your turn.").arg(colorName(lesson_->game().position().side_to_move()));
     } else if (view_ >= 0) {
         const int last = static_cast<int>(game_->game().positions().size()) - 1;
-        text = tr("Reviewing move %1 of %2. Press ⏭ or End to go back to the game.").arg(view_).arg(last);
+        text = tr("Reviewing move %1 of %2. Press End to go back to the game.").arg(view_).arg(last);
     } else {
         const bool check = game_->game().position().in_check();
         switch (game_->state()) {
