@@ -354,9 +354,9 @@ void Position::generate(MoveList& out) const {
     // END SOLUTION
 }
 
-template void Position::generate<GenType::All>(MoveList&) const;
-template void Position::generate<GenType::Captures>(MoveList&) const;
-template void Position::generate<GenType::Quiets>(MoveList&) const;
+template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::All>(MoveList&) const;
+template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::Captures>(MoveList&) const;
+template CHESS_CORE_TEMPLATE_EXPORT void Position::generate<GenType::Quiets>(MoveList&) const;
 
 std::vector<Move> Position::legal_moves() const {
     MoveList list;

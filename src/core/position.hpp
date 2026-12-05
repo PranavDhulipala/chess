@@ -107,9 +107,9 @@ private:
     int fullmove_number_ = 1;  // starts at 1, increases after Black moves
 };
 
-extern template void Position::generate<GenType::All>(MoveList&) const;
-extern template void Position::generate<GenType::Captures>(MoveList&) const;
-extern template void Position::generate<GenType::Quiets>(MoveList&) const;
+extern template CHESS_CORE_TEMPLATE_IMPORT void Position::generate<GenType::All>(MoveList&) const;
+extern template CHESS_CORE_TEMPLATE_IMPORT void Position::generate<GenType::Captures>(MoveList&) const;
+extern template CHESS_CORE_TEMPLATE_IMPORT void Position::generate<GenType::Quiets>(MoveList&) const;
 
 // Hashing positions for unordered containers: the Zobrist key is already a
 // good hash, so std::hash<Position> just returns it.

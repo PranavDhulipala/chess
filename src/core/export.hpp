@@ -41,3 +41,20 @@
 #if defined(_MSC_VER) && !defined(CHESS_CORE_STATIC)
 #    pragma warning(disable : 4251)
 #endif
+
+// Explicit template instantiations (Position::generate<GenType>) are not
+// covered by CHESS_CORE_API on their class: on Windows the definition in the
+// .cpp needs dllexport and the "extern template" declaration in the header
+// dllimport. ELF needs nothing: they get the class's default visibility.
+#if defined(_WIN32) && !defined(CHESS_CORE_STATIC)
+#    if defined(chess_core_EXPORTS)
+#        define CHESS_CORE_TEMPLATE_EXPORT __declspec(dllexport)
+#        define CHESS_CORE_TEMPLATE_IMPORT
+#    else
+#        define CHESS_CORE_TEMPLATE_EXPORT
+#        define CHESS_CORE_TEMPLATE_IMPORT __declspec(dllimport)
+#    endif
+#else
+#    define CHESS_CORE_TEMPLATE_EXPORT
+#    define CHESS_CORE_TEMPLATE_IMPORT
+#endif
