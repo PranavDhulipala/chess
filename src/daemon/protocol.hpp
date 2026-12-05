@@ -63,7 +63,13 @@ struct AnnotateRequest {
 
 using Request = std::variant<PingRequest, StatsRequest, QuitRequest, AnalyzeRequest, BookRequest, EvalRequest, AnnotateRequest>;
 
-// Syntax only: the FEN is checked later, by the code that uses it.
+// The longest FEN field accepted (a real FEN is at most ~90 characters).
+inline constexpr std::size_t MaxFenLength = 128;
+
+// Syntax only: the FEN is checked later, by the code that uses it. Track 11
+// adds boundary checks first: printable ASCII only (no NUL, no escapes), FEN
+// fields at most MaxFenLength characters of the FEN alphabet, UCI-shaped
+// moves.
 std::expected<Request, std::string> parse_request(std::string_view line);
 
 // Where the daemon listens unless told otherwise:
