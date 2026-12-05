@@ -42,6 +42,7 @@ order, but the roadmap order builds up best.
 | Track | Guide | Status |
 |---|---|---|
 | 0. Rules core | (baseline, read the code) | ✅ |
+| 3. Build, binaries, testing, robustness | [track03.md](track03.md) | ✅ |
 | 4. Threads: engine client | [track04.md](track04.md) | ✅ |
 | 7. Qt app | [track07.md](track07.md) | ✅ first version |
 
