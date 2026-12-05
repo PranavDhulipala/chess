@@ -4,3 +4,4 @@ build/
 out/
 aqtinstall.log
 CMakeUserPresets.json
+.claude/worktrees/
