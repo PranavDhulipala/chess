@@ -10,7 +10,6 @@ namespace chess {
 std::vector<RankedMove> rank_moves(const Position& pos, const SearchResult& result) {
     std::vector<RankedMove> scored;
     std::vector<Move> unscored = pos.legal_moves();
-    // BEGIN SOLUTION(track7): Take each line's first move (skip illegal and duplicate ones), sort by score, grade each against the best.
     for (const auto& line : result.lines) {
         if (line.pv.empty()) continue;
         const auto m = parse_uci(pos, line.pv.front());
@@ -23,7 +22,6 @@ std::vector<RankedMove> rank_moves(const Position& pos, const SearchResult& resu
         const int cp = to_centipawns(*r.score);
         r.grade = classify(win_chance(best) - win_chance(cp), cp == best);
     }
-    // END SOLUTION
     for (const Move& m : unscored) scored.push_back({m, std::nullopt, Grade::Good});
     return scored;
 }

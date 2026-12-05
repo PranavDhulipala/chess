@@ -54,10 +54,7 @@ bool has_mating_material(const Position& pos, Color c) {
 }
 
 bool accepts_draw(const Score& engine_view) {
-    // BEGIN SOLUTION(track7): Accept unless the engine is more than a quarter pawn better.
     return to_centipawns(engine_view) <= 25;
-    // STUB return false;
-    // END SOLUTION
 }
 
 GameController::GameController(IEngine& player, IEngine& coach, Executor& executor, const ClockSource& clock)

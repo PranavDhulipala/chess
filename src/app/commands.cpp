@@ -17,11 +17,9 @@ bool MoveCommand::execute(GameRecord& record) {
 }
 
 void MoveCommand::undo(GameRecord& record) {
-    // BEGIN SOLUTION(track7): Take the move back, drop its note, restore the clock.
     record.game.undo();
     record.notes.pop_back();
     record.clock.restore(clock_before_);
-    // END SOLUTION
 }
 
 bool CommandHistory::execute(std::unique_ptr<Command> c, GameRecord& record) {
@@ -46,7 +44,6 @@ bool CommandHistory::undo(GameRecord& record) {
 }
 
 bool CommandHistory::redo(GameRecord& record) {
-    // BEGIN SOLUTION(track7): Re-run the most recently undone command and move it back to the done stack.
     if (undone_.empty()) return false;
     if (!undone_.back()->execute(record)) {
         undone_.clear();  // the record changed under us: this history is no longer valid
@@ -55,8 +52,6 @@ bool CommandHistory::redo(GameRecord& record) {
     done_.push_back(std::move(undone_.back()));
     undone_.pop_back();
     return true;
-    // STUB return false;
-    // END SOLUTION
 }
 
 void CommandHistory::clear() {
