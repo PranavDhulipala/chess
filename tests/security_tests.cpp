@@ -246,7 +246,9 @@ TEST(Depth, NestingDepthPrecheck) {
 
 TEST(Depth, JsonNestingIgnoresBracketsInStrings) {
     EXPECT_EQ(json_nesting_depth(R"({"a":[1,{"b":2}]})", 8), 3);
-    EXPECT_EQ(json_nesting_depth(R"({"chat":"]]] {{{ \"[\" "})", 8), 1);
+    // (Not a raw string inside the macro: MSVC 19.34 mis-lexes R"(...\"...)" in macro arguments.)
+    const std::string chat = "{\"chat\":\"]]] {{{ \\\"[\\\" \"}";
+    EXPECT_EQ(json_nesting_depth(chat, 8), 1);
     EXPECT_FALSE(json_nesting_depth(std::string(10000, '['), 32));
     EXPECT_FALSE(json_nesting_depth(R"({"a":1}})", 8));
 }
