@@ -40,6 +40,12 @@ if(CHESSCPP_SANITIZERS)
     message(STATUS "ChessCpp: sanitizers enabled: ${CHESSCPP_SANITIZERS}")
     # STUB message(WARNING "CHESSCPP_SANITIZERS is set, but sanitizer flags are not implemented yet (track 3)")
     # END SOLUTION
+    # GCC's flow-based warnings see through sanitizer instrumentation badly:
+    # -Wmaybe-uninitialized fires inside libstdc++'s <regex> (GCC docs:
+    # "-fsanitize=... may cause false positives"). The normal build keeps it.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        add_compile_options(-Wno-maybe-uninitialized)
+    endif()
 endif()
 
 if(CHESSCPP_COVERAGE)

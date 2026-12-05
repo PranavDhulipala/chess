@@ -47,8 +47,23 @@ void* operator new(std::size_t size) {
 }
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t) noexcept { std::free(p); }
-// (The array and aligned forms of new forward to these by default, except the
-//  aligned ones, which we don't use.)
+// The standard library's array and nothrow forms forward to the two above,
+// but a sanitizer runtime (ASan) replaces them with its own, which would pair
+// ASan's nothrow new (gtest uses it) with our free(): "alloc-dealloc-mismatch".
+// So replace them too. (Aligned forms: we don't use them.)
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
+    try {
+        return ::operator new(size);
+    } catch (...) {
+        return nullptr;
+    }
+}
+void* operator new[](std::size_t size) { return ::operator new(size); }
+void* operator new[](std::size_t size, const std::nothrow_t& tag) noexcept { return ::operator new(size, tag); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { std::free(p); }
 
 namespace {
 
@@ -120,8 +135,15 @@ TEST(Allocations, PerftAllocatesNothingPerNode) {
 }
 
 TEST(Allocations, LegalMovesVectorAllocatesOnce) {
+#if defined(_WIN32) && !defined(CHESS_CORE_STATIC)
+    // chess_core.dll allocates with its own CRT's operator new: replacing it in
+    // this .exe does not reach into the DLL (Windows has no symbol
+    // interposition, unlike ELF). Track 3 lab material.
+    GTEST_SKIP() << "allocations inside chess_core.dll are not counted";
+#else
     const Position pos = Position::start();
     EXPECT_EQ(allocations_during([&] { (void)pos.legal_moves(); }), 1u);
+#endif
 }
 
 TEST(MoveListTest, BasicsAndLayout) {
