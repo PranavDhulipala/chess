@@ -48,8 +48,8 @@ struct Goal {
     Square square = NoSquare;            // TrapPiece, ReachSquare
     PieceType piece = PieceType::None;   // ReachSquare
     int material = 0;                    // WinMaterial, in points
-    std::vector<std::string> line;       // Line: UCI moves of both sides, from the start position
-    std::vector<Goal> parts;             // AllOf
+    std::vector<std::string> line{};     // Line: UCI moves of both sides, from the start position
+    std::vector<Goal> parts{};           // AllOf
 
     static Goal prevent_promotion(int moves) { return {.kind = GoalKind::PreventPromotion, .moves = moves}; }
     static Goal trap_piece(Square s, int moves) { return {.kind = GoalKind::TrapPiece, .moves = moves, .square = s}; }

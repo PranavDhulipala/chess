@@ -753,6 +753,21 @@ std::optional<std::filesystem::path> stockfish() {
     return std::filesystem::path(p);
 }
 
+// A move that reaches a reach_square goal right now, if there is one. A
+// goal-unaware engine that is winning anyway may shuffle instead of
+// queening; a learner following the goal would not.
+std::optional<std::string> reaching_move(const Scenario& s, const Position& pos) {
+    if (s.goal.kind != GoalKind::ReachSquare) return std::nullopt;
+    MoveList moves;
+    pos.generate(moves);
+    for (const Move& m : moves) {
+        if (m.is_drop() || m.to != s.goal.square) continue;
+        const PieceType lands = m.promotion != PieceType::None ? m.promotion : pos.at(m.from).type;
+        if (lands == s.goal.piece) return to_uci(m);
+    }
+    return std::nullopt;
+}
+
 // Plays the learner's side with `learner` (full strength) against the
 // scenario's opponent on `opponent`. Returns the final status.
 GoalStatus play_out(const Scenario& s, IEngine& learner, IEngine& opponent, std::string& log) {
@@ -773,6 +788,8 @@ GoalStatus play_out(const Scenario& s, IEngine& learner, IEngine& opponent, std:
         const auto mine = pc.game().moves().size() / 2;
         if (mine < s.solution.size() && parse_uci(pc.game().position(), s.solution[mine])) {
             best = s.solution[mine];
+        } else if (auto reach = reaching_move(s, pc.game().position())) {
+            best = *reach;
         } else {
             SearchRequest r;
             r.fen = pc.game().position().fen();

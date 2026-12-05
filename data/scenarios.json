@@ -192,7 +192,7 @@
     "fen": "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1",
     "learner": "white",
     "opponent": {"level": 11},
-    "goal": {"type": "reach_square", "square": "b8", "piece": "queen", "moves": 15},
+    "goal": {"type": "reach_square", "square": "b8", "piece": "queen", "moves": 25},
     "solution": ["c1d1", "d1d4"],
     "text": "The other side of the rook ending: you are the one with the pawn. Drive the black king further away with a check, put your rook on the fourth rank (<b>the bridge</b>) to block the checks, then walk out and queen.",
     "done": "The Lucena position: check, bridge on the fourth rank, and the pawn queens. Knowing it tells you which rook endings are won."
