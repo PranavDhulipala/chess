@@ -33,6 +33,7 @@ add_library(chess_core
     src/core/notation.cpp
     src/core/game.cpp
     src/core/perft.cpp
+    src/core/pgn.cpp
 )
 target_include_directories(chess_core PUBLIC src)
 target_link_libraries(chess_core PUBLIC chess_warnings)
@@ -67,6 +68,10 @@ add_subdirectory(src/async)
 # ---------------------------------------------------------------------------
 add_executable(chess_perft apps/perft_cli.cpp)
 target_link_libraries(chess_perft PRIVATE chess_core)
+
+# Labs: small programs with a bug on purpose, to catch with tools (docs/labs/).
+add_executable(lab_dangling_reference labs/track02/dangling_reference.cpp)
+target_link_libraries(lab_dangling_reference PRIVATE chess_core)
 
 # ---------------------------------------------------------------------------
 # Tests. Each test program is labelled with its track: ctest -L track4
@@ -119,6 +124,11 @@ chess_test(app_tests track7
 
 # Track 12: persistence (chess_storage, chess_db, storage_tests); needs SQLite.
 add_subdirectory(src/storage)
+chess_test(language_tests track1 tests/language_tests.cpp tests/pgn_tests.cpp)
+chess_test(memory_tests track2 tests/memory_tests.cpp)
+
+# Microbenchmarks (Google Benchmark, optional: skipped if it isn't installed).
+add_subdirectory(benchmarks)
 
 # ---------------------------------------------------------------------------
 # The Qt 6 desktop app

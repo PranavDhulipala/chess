@@ -42,6 +42,8 @@ order, but the roadmap order builds up best.
 | Track | Guide | Status |
 |---|---|---|
 | 0. Rules core | (baseline, read the code) | ✅ |
+| 1. Modern C++: language + standard library, PGN | [track01.md](track01.md) | ✅ |
+| 2. Memory and performance | [track02.md](track02.md) | ✅ |
 | 4. Threads: engine client | [track04.md](track04.md) | ✅ |
 | 5. Async and coroutines | [track05.md](track05.md) | ✅ |
 | 7. Architecture: Qt app (GameController, state machine, clocks, undo/redo) | [track07.md](track07.md) | ✅ |
