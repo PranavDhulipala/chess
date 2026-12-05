@@ -62,6 +62,9 @@ struct ClientOptions {
     int max_connect_attempts = 5;  // per (re)connection, then give up
     bool auto_reconnect = true;
     int move_attempts = 4;         // tries per move() across reconnects
+    // Track 12: the newest protocol version to offer. Against an older
+    // server the client falls back one version at a time.
+    std::uint32_t protocol_version = ProtocolVersion;
 };
 
 class ChessClient {
@@ -78,8 +81,10 @@ public:
     // Challenge `opponent`, or join matchmaking with an empty name. The game
     // starts later, as a GameState event.
     ClientResult<void> challenge(const std::string& opponent = {});
-    // Plays a move; `key` defaults to a fresh random idempotency key.
-    ClientResult<MoveOk> move(GameNo game, const std::string& uci, std::string key = {});
+    // Plays a move; `key` defaults to a fresh random idempotency key, and
+    // `trace_id` (protocol v2; ignored by v1 servers) to a fresh trace id:
+    // the server's span and log lines for this move carry it.
+    ClientResult<MoveOk> move(GameNo game, const std::string& uci, std::string key = {}, std::string trace_id = {});
     ClientResult<void> resign(GameNo game);
     ClientResult<Pong> ping(std::uint64_t nonce = 1);
     // Any request; the reply, or the Error as a ClientError.
@@ -102,6 +107,7 @@ public:
     bool wait_connected(std::chrono::milliseconds timeout) const;
     int reconnects() const;
     std::string server_name() const;
+    std::uint32_t protocol_version() const;  // agreed with the server (0: never connected)
 
 private:
     std::optional<Message> take_event(const std::function<bool(const Message&)>& match, std::chrono::milliseconds timeout);

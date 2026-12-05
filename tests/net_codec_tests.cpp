@@ -208,7 +208,7 @@ TEST(NetCodec, BinaryIsSmallerThanJson) {
 TEST(NetCodec, BinaryRejectsBadHeaders) {
     std::string good = encode_binary(Envelope{1, Ping{5}});
     std::string wrong_version = good;
-    wrong_version[0] = 2;
+    wrong_version[0] = 99;  // track 12: 2 is a valid version now
     EXPECT_FALSE(decode_binary(wrong_version));
     std::string unknown_type = good;
     unknown_type[1] = 99;
@@ -288,7 +288,7 @@ TEST(NetCodec, JsonRejectsMalformedInput) {
     EXPECT_FALSE(decode_json("not json"));
     EXPECT_FALSE(decode_json("[1,2,3]"));
     EXPECT_FALSE(decode_json(R"({"type":"ping","nonce":1})"));                  // no version
-    EXPECT_FALSE(decode_json(R"({"v":2,"type":"ping","nonce":1})"));            // wrong version
+    EXPECT_FALSE(decode_json(R"({"v":99,"type":"ping","nonce":1})"));           // wrong version
     EXPECT_FALSE(decode_json(R"({"v":1,"type":"teleport"})"));                  // unknown type
     EXPECT_FALSE(decode_json(R"({"v":1,"type":"ping","nonce":"one"})"));        // wrong type
     EXPECT_FALSE(decode_json(R"({"v":1,"type":"ping","nonce":-1})"));           // negative unsigned

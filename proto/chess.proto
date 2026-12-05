@@ -28,9 +28,9 @@ message GameState {
   repeated string moves = 5;
   string result = 6;
 }
-message Move { uint64 game_id = 1; string uci = 2; string key = 3; }
+message Move { uint64 game_id = 1; string uci = 2; string key = 3; string trace_id = 4; }  // trace_id: v2 (track 12)
 message MoveOk { uint64 game_id = 1; uint32 ply = 2; string fen = 3; bool duplicate = 4; }
-message MovePlayed { uint64 game_id = 1; uint32 ply = 2; string uci = 3; string fen = 4; string result = 5; }
+message MovePlayed { uint64 game_id = 1; uint32 ply = 2; string uci = 3; string fen = 4; string result = 5; string san = 6; }  // san: v2
 message Resign { uint64 game_id = 1; }
 message GameOver { uint64 game_id = 1; string result = 2; string reason = 3; int64 archive_id = 4; }
 message Ping { uint64 nonce = 1; }

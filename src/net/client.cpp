@@ -122,6 +122,10 @@ struct ChessClient::Impl {
     std::unordered_map<std::uint32_t, std::shared_ptr<Promise>> pending;
     std::uint32_t next_id = 1;
     std::string token;  // from LoginOk: used to resume after a reconnect
+    // Protocol version (track 12): what we offer in Hello (lowered if the
+    // server is older, and kept for reconnects) and what was agreed.
+    std::uint32_t offered = options.protocol_version;
+    std::uint32_t version = MinProtocolVersion;
     Backoff backoff;
     Clock::time_point last_sent{};
 
@@ -133,6 +137,7 @@ struct ChessClient::Impl {
     bool finished = false;  // gave up for good
     int reconnects = 0;
     std::string server_name;
+    std::uint32_t agreed_version = 0;
     std::atomic<bool> stopping{false};
 
     void push_event(Message m) {
@@ -142,7 +147,7 @@ struct ChessClient::Impl {
     }
 
     void send_frame(std::uint32_t id, Message m) {
-        writer.push(encode_frame(encode_binary(Envelope{id, std::move(m)})));
+        writer.push(encode_frame(encode_binary(Envelope{id, std::move(m)}, version)));
         last_sent = Clock::now();
     }
 
@@ -194,7 +199,7 @@ struct ChessClient::Impl {
     // Request/reply before the read loop runs (the handshake).
     awaitable<ClientResult<Message>> exchange(Message m) {
         const std::uint32_t id = next_id++;
-        const std::string bytes = encode_frame(encode_binary(Envelope{id, std::move(m)}));
+        const std::string bytes = encode_frame(encode_binary(Envelope{id, std::move(m)}, version));
         auto [wec, wn] = co_await write_with_timeout(*stream, asio::buffer(bytes), options.connect_timeout);
         if (wec) co_return client_error(ClientErrorKind::Connect, "handshake write: " + wec.message());
         std::array<char, 4096> buffer;
@@ -233,11 +238,27 @@ struct ChessClient::Impl {
         }
         decoder.reset();
 
-        auto welcome = co_await exchange(Hello{ProtocolVersion, options.client_name});
+        version = MinProtocolVersion;  // the handshake is always encoded as v1
+        auto welcome = co_await exchange(Hello{offered, options.client_name});
+        // BEGIN SOLUTION(track12): Version fallback: if the server refused our offer (a Server error with ErrorCode::UnsupportedVersion) and offered > MinProtocolVersion, it is older than us: lower `offered` by one and try again (co_return co_await connect_once()). On Welcome, check its version is in [MinProtocolVersion, offered] (else a Protocol error) and speak it: set `version`.
+        if (!welcome && welcome.error().kind == ClientErrorKind::Server && welcome.error().code == ErrorCode::UnsupportedVersion &&
+            offered > MinProtocolVersion) {
+            --offered;  // the server closes after its error: a new connection, a lower offer
+            co_return co_await connect_once();
+        }
         if (!welcome) co_return std::unexpected(welcome.error());
+        if (const auto* w = std::get_if<Welcome>(&*welcome)) {
+            if (w->version < MinProtocolVersion || w->version > offered) {
+                co_return client_error(ClientErrorKind::Protocol, std::format("the server chose version {}", w->version));
+            }
+            version = w->version;
+        }
+        // STUB if (!welcome) co_return std::unexpected(welcome.error());
+        // END SOLUTION
         if (const auto* w = std::get_if<Welcome>(&*welcome)) {
             std::lock_guard lock(mutex);
             server_name = w->server;
+            agreed_version = version;
         }
         if (!token.empty()) {
             auto resumed = co_await exchange(Resume{token});
@@ -394,12 +415,13 @@ ClientResult<LoginOk> ChessClient::login(const std::string& user, const std::str
 
 ClientResult<void> ChessClient::challenge(const std::string& opponent) { return expect_ok(request(Challenge{opponent})); }
 
-ClientResult<MoveOk> ChessClient::move(GameNo game, const std::string& uci, std::string key) {
+ClientResult<MoveOk> ChessClient::move(GameNo game, const std::string& uci, std::string key, std::string trace_id) {
     if (key.empty()) key = random_hex(8);
+    if (trace_id.empty()) trace_id = random_hex(16);  // W3C size: 32 hex digits
     ClientResult<Message> r = client_error(ClientErrorKind::Disconnected, "no attempt made");
     const auto reconnect_wait = impl_->options.connect_timeout * std::max(1, impl_->options.max_connect_attempts);
     for (int attempt = 0; attempt < std::max(1, impl_->options.move_attempts); ++attempt) {
-        r = request(Move{game, uci, key});
+        r = request(Move{game, uci, key, trace_id});
         const bool retryable = !r && (r.error().kind == ClientErrorKind::Disconnected || r.error().kind == ClientErrorKind::Timeout);
         if (!retryable) break;
         // The same key again: if the lost attempt reached the server, this
@@ -455,6 +477,11 @@ int ChessClient::reconnects() const {
 std::string ChessClient::server_name() const {
     std::lock_guard lock(impl_->mutex);
     return impl_->server_name;
+}
+
+std::uint32_t ChessClient::protocol_version() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->agreed_version;
 }
 
 // =============================================================================

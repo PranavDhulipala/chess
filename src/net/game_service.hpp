@@ -87,6 +87,21 @@ public:
     // storage/outbox.hpp. Returns how many were delivered.
     std::expected<int, std::string> dispatch_outbox(const storage::Publisher& publish);
 
+    // --- Track 12: lifecycle and health ---------------------------------------
+    // Draining (graceful shutdown): games in progress continue, new games are
+    // refused with ErrorCode::ShuttingDown.
+    void begin_drain();
+    bool draining() const;
+    int live_game_count();
+    // Ends every game still in progress as unfinished ("*", `reason`); each
+    // is stored (with its outbox event) like any finished game. Returns the
+    // GameOver pushes for the players.
+    std::vector<Notice> abort_live_games(const std::string& reason);
+    // The readiness probe of the database: a cheap query through the
+    // repository, under the same lock the games use (so it also sees
+    // contention). "no database" is healthy: games are just not stored.
+    std::expected<std::string, std::string> check_database();
+
 private:
     struct LiveGame {
         GameNo id = 0;
@@ -112,12 +127,13 @@ private:
     storage::GameRepository* repo_;
     SessionStore sessions_;
 
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::unordered_map<std::string, std::string> accounts_;      // user -> password hash
     std::map<GameNo, std::unique_ptr<LiveGame>> games_;           // live and finished (this run)
     std::map<std::string, std::string> challenges_;              // challenger -> challenged
     std::optional<std::string> waiting_;                         // matchmaking: the one waiting
     GameNo next_game_ = 1;
+    bool draining_ = false;
 };
 
 }  // namespace chess::net

@@ -119,12 +119,35 @@ bool get(BinaryReader& r, std::vector<std::string>& list) {
 }
 
 // --- generic over the message structs ----------------------------------------
-using AltDecoder = bool (*)(BinaryReader&, Message&);
+using AltDecoder = bool (*)(BinaryReader&, Message&, std::uint32_t version);
 
+// Reads the fields a payload of `version` has, in order; newer fields keep
+// their defaults.
 template <std::size_t I>
-bool decode_alternative(BinaryReader& r, Message& out) {
+bool decode_alternative(BinaryReader& r, Message& out, std::uint32_t version) {
+    using T = std::variant_alternative_t<I, Message>;
     auto& msg = out.emplace<I>();
-    return std::apply([&](auto&... field) { return (get(r, field) && ...); }, msg.fields());
+    auto fields = msg.fields();
+    return [&]<std::size_t... F>(std::index_sequence<F...>) {
+        // BEGIN SOLUTION(track12): Schema evolution, reading: read field F only if since_version<T>(F) <= version (a v1 payload has no v2 fields; they keep their defaults).
+        return ((since_version<T>(F) > version || get(r, std::get<F>(fields))) && ...);
+        // STUB (void)version; (void)sizeof(T);  // T is for since_version<T>
+        // STUB return (get(r, std::get<F>(fields)) && ...);
+        // END SOLUTION
+    }(std::make_index_sequence<std::tuple_size_v<decltype(fields)>>{});
+}
+
+// Writes the fields that exist in `version`, in order.
+template <typename T>
+void encode_fields(std::string& out, const T& msg, std::uint32_t version) {
+    const auto fields = msg.fields();
+    [&]<std::size_t... F>(std::index_sequence<F...>) {
+        // BEGIN SOLUTION(track12): Schema evolution, writing: put field F only if since_version<T>(F) <= version, so a v1 peer receives exactly the v1 bytes.
+        ((since_version<T>(F) <= version ? put(out, std::get<F>(fields)) : void()), ...);
+        // STUB (void)version;
+        // STUB (put(out, std::get<F>(fields)), ...);
+        // END SOLUTION
+    }(std::make_index_sequence<std::tuple_size_v<decltype(fields)>>{});
 }
 
 template <std::size_t... I>
@@ -135,34 +158,42 @@ constexpr auto decoders = make_decoders(std::make_index_sequence<std::variant_si
 
 }  // namespace
 
-std::string encode_binary(const Envelope& envelope) {
+std::optional<std::uint32_t> payload_version(std::string_view binary) {
+    if (binary.empty()) return std::nullopt;
+    return static_cast<unsigned char>(binary[0]);
+}
+
+std::string encode_binary(const Envelope& envelope, std::uint32_t version) {
     std::string out;
     out.reserve(32);
-    out.push_back(static_cast<char>(ProtocolVersion));
+    out.push_back(static_cast<char>(version));
     std::visit(
         [&](const auto& msg) {
             out.push_back(static_cast<char>(std::decay_t<decltype(msg)>::id));
             put_varint(out, envelope.request_id);
-            std::apply([&](const auto&... field) { (put(out, field), ...); }, msg.fields());
+            encode_fields(out, msg, version);
         },
         envelope.body);
     return out;
 }
 
-std::expected<Envelope, std::string> decode_binary(std::string_view bytes) {
-    // BEGIN SOLUTION(track8): Read version (must be ProtocolVersion), type (1..N, dispatch through `decoders`), request_id, the fields; reject trailing bytes.
+std::expected<Envelope, std::string> decode_binary(std::string_view bytes, std::uint32_t max_version) {
+    // BEGIN SOLUTION(track8): Read version (MinProtocolVersion..max_version), type (1..N, dispatch through `decoders`), request_id, the fields; reject trailing bytes.
     BinaryReader r(bytes);
     std::uint8_t version = 0;
     std::uint8_t type = 0;
     if (!r.read_byte(version) || !r.read_byte(type)) return std::unexpected("message too short");
-    if (version != ProtocolVersion) return std::unexpected(std::format("unsupported protocol version {}", version));
+    if (version < MinProtocolVersion || version > max_version) {
+        return std::unexpected(std::format("unsupported protocol version {}", version));
+    }
     if (type == 0 || type > decoders.size()) return std::unexpected(std::format("unknown message type {}", type));
     Envelope env;
     if (!get(r, env.request_id)) return std::unexpected(r.error());
-    if (!decoders[type - 1](r, env.body)) return std::unexpected(r.error());
+    if (!decoders[type - 1](r, env.body, version)) return std::unexpected(r.error());
     if (!r.at_end()) return std::unexpected(std::format("{} unexpected bytes after the message", r.remaining()));
     return env;
     // STUB (void)bytes;
+    // STUB (void)max_version;
     // STUB (void)decoders;
     // STUB return std::unexpected("decode_binary not implemented");
     // END SOLUTION

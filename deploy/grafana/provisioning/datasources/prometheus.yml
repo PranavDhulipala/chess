@@ -1,0 +1,14 @@
+# Grafana datasource provisioning for the chesscpp stack.
+# UNVERIFIED: not run (no Docker available). Syntax-checked as YAML only.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus          # the dashboard refers to this uid
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 5s       # matches the chess_server scrape interval

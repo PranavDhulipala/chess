@@ -1,0 +1,146 @@
+# deploy/compose.yaml: the production-like stack for chess_server (track 12).
+#
+# UNVERIFIED: not run (no Docker available). Syntax-checked as YAML only.
+#
+#   chess_server  the track 8 server (binary protocol + HTTP on 7878)
+#   postgres      its database (named volume, pg_isready health check)
+#   prometheus    scrapes /metrics, evaluates SLO recording rules and alerts
+#   grafana       provisioned datasource + the chess_server dashboard
+#
+# Start:   docker compose -f deploy/compose.yaml up -d --build
+# Deploy:  deploy/rollback.sh deploy 0.3.1   (see deploy/README.md)
+#
+# The image is track 11's: docker/server.Dockerfile, named chesscpp/server
+# (the same image the root compose.yaml builds). Nothing is duplicated here:
+# this file builds it from that Dockerfile and tags it per release,
+#   docker build -f docker/server.Dockerfile -t chesscpp/server:0.3.0 .
+# and only changes how it runs (Postgres, flags, readiness, graceful stop).
+# Use this file on its own, not together with the root compose.yaml: that
+# one runs the same server as a service called `server`, with SQLite.
+#
+# Relative paths below are relative to this file's directory (deploy/).
+
+name: chesscpp
+
+services:
+  chess_server:
+    image: chesscpp/server:${CHESS_SERVER_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: docker/server.Dockerfile
+    # The image's CMD (--bind/--port/--db for SQLite) would override the
+    # environment below: command-line beats environment in chess_server's
+    # configuration layers. Replace it with the one flag the env can't say
+    # better. (The entrypoint, tini + chess_server, stays.)
+    command: ["--flags-file", "/etc/chesscpp/flags.json"]
+    environment:
+      CHESSCPP_BIND: 0.0.0.0
+      CHESSCPP_PORT: "7878"
+      CHESSCPP_DB: postgresql://chess:${POSTGRES_PASSWORD:-chess}@postgres:5432/chess
+      CHESSCPP_LOG_FORMAT: json
+      CHESSCPP_LOG_LEVEL: ${CHESSCPP_LOG_LEVEL:-info}
+      CHESSCPP_DRAIN_TIMEOUT_S: "20"
+      # Report unready for 5 s before closing the port: Prometheus and any
+      # load balancer see the 503 first.
+      CHESSCPP_UNREADY_GRACE_MS: "5000"
+      CHESSCPP_THREADS: ${CHESSCPP_THREADS:-4}
+      # CHESSCPP_ENGINE: /usr/games/stockfish   # if the image has a UCI engine
+      # CHESSCPP_CRASH_DIR: /tmp                 # track 11: opt-in crash reports
+    # Track 11's hardening, as in the root compose.yaml.
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    ports:
+      - "${CHESS_PORT:-7878}:7878"
+    volumes:
+      # Feature flags, re-read by the server when the file changes.
+      # Swap in another file for a drill: CHESS_FLAGS_FILE=./flags.db-slow.json
+      - type: bind
+        source: ${CHESS_FLAGS_FILE:-./flags.json}
+        target: /etc/chesscpp/flags.json
+        read_only: true
+    healthcheck:
+      # Exit 0 iff GET /api/ready returns 200 (503 while starting or draining).
+      # Overrides the image's HEALTHCHECK, which only checks /api/live.
+      test: ["CMD", "/opt/chesscpp/bin/chess_client", "--port", "7878", "ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    # SIGTERM -> stop accepting, drain games (CHESSCPP_DRAIN_TIMEOUT_S=20),
+    # flush the outbox, exit 0. The grace period must exceed the drain
+    # timeout or Docker sends SIGKILL mid-drain.
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: chess
+      # Development default; set POSTGRES_PASSWORD in the environment or a
+      # .env file next to this compose file for anything shared.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chess}
+      POSTGRES_DB: chess
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chess -d chess"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Keep a little more than the 28-day SLO window.
+      - --storage.tsdb.retention.time=30d
+      # Allows `curl -X POST localhost:9090/-/reload` after editing rules.
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - promdata:/prometheus
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/chess_server.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  promdata:
+  grafanadata:
