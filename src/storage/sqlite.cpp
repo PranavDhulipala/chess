@@ -112,6 +112,7 @@ Result<std::int64_t> Database::query_int(std::string_view sql) {
     return stmt->column_int(0);
 }
 
+bool Database::in_transaction() const { return db_ && sqlite3_get_autocommit(db_) == 0; }
 std::int64_t Database::last_insert_rowid() const { return sqlite3_last_insert_rowid(db_); }
 int Database::changes() const { return sqlite3_changes(db_); }
 
@@ -208,15 +209,20 @@ std::string Statement::column_name(int column) const {
 // ---------------------------------------------------------------------------
 
 Result<Transaction> Transaction::begin(Database& db, Mode mode) {
-    auto r = db.exec(mode == Mode::Immediate ? "BEGIN IMMEDIATE" : "BEGIN DEFERRED");
+    // The savepoint name only has to be unique among *open* savepoints, and
+    // nested guards are strictly scoped, so one name is enough.
+    const bool nested = db.in_transaction();
+    auto r = db.exec(nested ? "SAVEPOINT chesscpp_tx"
+                            : (mode == Mode::Immediate ? "BEGIN IMMEDIATE" : "BEGIN DEFERRED"));
     if (!r) return std::unexpected(r.error());
-    return Transaction(&db);
+    return Transaction(&db, nested);
 }
 
 Result<void> Transaction::commit() {
-    // BEGIN SOLUTION(track12): COMMIT once; after that (success or not) the guard must not roll back. If COMMIT fails, roll back explicitly.
+    // BEGIN SOLUTION(track12): COMMIT (or RELEASE the savepoint) once; after that, success or not, the guard must not roll back. If COMMIT fails, roll back explicitly.
     if (!db_) return fail(ErrorCode::Internal, "transaction already finished");
     Database* db = std::exchange(db_, nullptr);
+    if (nested_) return db->exec("RELEASE chesscpp_tx");
     if (auto r = db->exec("COMMIT"); !r) {
         (void)db->exec("ROLLBACK");  // e.g. SQLITE_BUSY at commit: leave no transaction open
         return r;
@@ -228,12 +234,14 @@ Result<void> Transaction::commit() {
 
 Result<void> Transaction::rollback() {
     if (!db_) return fail(ErrorCode::Internal, "transaction already finished");
-    return std::exchange(db_, nullptr)->exec("ROLLBACK");
+    Database* db = std::exchange(db_, nullptr);
+    // ROLLBACK TO undoes the savepoint's changes but keeps it open: release it too.
+    return nested_ ? db->exec("ROLLBACK TO chesscpp_tx; RELEASE chesscpp_tx") : db->exec("ROLLBACK");
 }
 
 Transaction::~Transaction() {
     // Destructors must not throw or fail loudly: best effort.
-    if (db_) (void)db_->exec("ROLLBACK");
+    if (db_) (void)rollback();
 }
 
 }  // namespace chess::storage

@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <regex>
 #include <string>
@@ -193,6 +194,44 @@ TEST(SqliteTransaction, RollsBackDuringExceptionUnwinding) {
         throw std::runtime_error("boom");
     } catch (const std::runtime_error&) {
     }
+    EXPECT_EQ(db.query_int("SELECT count(*) FROM t").value(), 0);
+}
+
+TEST(SqliteTransaction, NestsAsASavepoint) {
+    auto db = memory_db();
+    ASSERT_TRUE(db.exec("CREATE TABLE t (x INTEGER)"));
+    auto outer = Transaction::begin(db);
+    ASSERT_TRUE(outer);
+    ASSERT_TRUE(db.exec("INSERT INTO t VALUES (1)"));
+    {
+        auto inner = Transaction::begin(db);
+        ASSERT_TRUE(inner);
+        ASSERT_TRUE(db.exec("INSERT INTO t VALUES (2)"));
+        // not committed: only the inner insert is undone
+    }
+    {
+        auto inner = Transaction::begin(db);
+        ASSERT_TRUE(inner);
+        ASSERT_TRUE(db.exec("INSERT INTO t VALUES (3)"));
+        ASSERT_TRUE(inner->commit());
+    }
+    EXPECT_TRUE(db.in_transaction());  // inner commits don't end the outer transaction
+    ASSERT_TRUE(outer->commit());
+    EXPECT_FALSE(db.in_transaction());
+    EXPECT_EQ(db.query_int("SELECT sum(x) FROM t").value(), 4);
+}
+
+TEST(SqliteTransaction, OuterRollbackUndoesCommittedInnerWork) {
+    auto db = memory_db();
+    ASSERT_TRUE(db.exec("CREATE TABLE t (x INTEGER)"));
+    {
+        auto outer = Transaction::begin(db);
+        ASSERT_TRUE(outer);
+        auto inner = Transaction::begin(db);
+        ASSERT_TRUE(inner);
+        ASSERT_TRUE(db.exec("INSERT INTO t VALUES (1)"));
+        ASSERT_TRUE(inner->commit());
+    }  // outer not committed
     EXPECT_EQ(db.query_int("SELECT count(*) FROM t").value(), 0);
 }
 
@@ -872,6 +911,93 @@ TEST(Version, IsSemverWithBuildMetadata) {
                                                   chess::version::patch));
     EXPECT_TRUE(std::regex_match(std::string(chess::version::full), std::regex(R"(\d+\.\d+\.\d+\+[0-9a-z]+(-dirty)?)")))
         << chess::version::full;
+}
+
+// ---------------------------------------------------------------------------
+// Lab measurements (docs/labs/track12.md). Disabled: they measure, they don't
+// check. Run them with
+//   storage_tests --gtest_also_run_disabled_tests --gtest_filter=StorageLab.*
+// ---------------------------------------------------------------------------
+
+double elapsed_ms(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+TEST(StorageLab, DISABLED_CommitCost) {
+    constexpr int rows = 2000;
+    std::cout << std::format("{:<10} {:<8} {:>18} {:>18}\n", "journal", "sync", "commit per row", "one transaction");
+    for (const char* journal : {"DELETE", "WAL"}) {
+        for (const char* sync : {"FULL", "NORMAL"}) {
+            TempDbFile file;
+            OpenOptions options;
+            options.wal = false;
+            auto db = Database::open(file.path(), options);
+            ASSERT_TRUE(db);
+            ASSERT_TRUE(db->exec(std::format("PRAGMA journal_mode = {}; PRAGMA synchronous = {};"
+                                             "CREATE TABLE t (x INTEGER, s TEXT)",
+                                             journal, sync)));
+            auto insert = db->prepare("INSERT INTO t VALUES (?, ?)");
+            ASSERT_TRUE(insert);
+            auto start = std::chrono::steady_clock::now();
+            for (int i = 0; i < rows; ++i) {  // autocommit: one transaction per row
+                ASSERT_TRUE(insert->bind_all(i, "some text"));
+                ASSERT_TRUE(insert->run());
+            }
+            const double each = elapsed_ms(start);
+            start = std::chrono::steady_clock::now();
+            {
+                auto tx = Transaction::begin(*db);
+                ASSERT_TRUE(tx);
+                for (int i = 0; i < rows; ++i) {
+                    ASSERT_TRUE(insert->bind_all(i, "some text"));
+                    ASSERT_TRUE(insert->run());
+                }
+                ASSERT_TRUE(tx->commit());
+            }
+            const double batched = elapsed_ms(start);
+            std::cout << std::format("{:<10} {:<8} {:>12.1f} ms {:>15.1f} ms   ({} rows)\n", journal, sync, each,
+                                     batched, rows);
+        }
+    }
+}
+
+TEST(StorageLab, DISABLED_NPlusOne) {
+    auto repo = memory_repo();
+    auto& db = repo->database();
+    constexpr int games = 2000;
+    {
+        auto tx = Transaction::begin(db);
+        ASSERT_TRUE(tx);
+        for (int i = 0; i < games; ++i) ASSERT_TRUE(repo->add_game(game_of({"e2e4", "e7e5", "g1f3", "b8c6"})));
+        ASSERT_TRUE(tx->commit());
+    }
+    // N+1: one query for the list, then one query per game.
+    auto start = std::chrono::steady_clock::now();
+    std::int64_t total = 0;
+    {
+        auto list = db.prepare("SELECT id FROM games");
+        auto count = db.prepare("SELECT count(*) FROM positions WHERE game_id = ?");
+        ASSERT_TRUE(list && count);
+        while (list->step().value()) {
+            ASSERT_TRUE(count->bind_all(list->column_int(0)));
+            ASSERT_TRUE(count->step().value());
+            total += count->column_int(0);
+        }
+    }
+    const double n_plus_one = elapsed_ms(start);
+    // One query with GROUP BY.
+    start = std::chrono::steady_clock::now();
+    std::int64_t total2 = 0;
+    {
+        auto grouped = db.prepare("SELECT game_id, count(*) FROM positions GROUP BY game_id");
+        ASSERT_TRUE(grouped);
+        while (grouped->step().value()) total2 += grouped->column_int(1);
+    }
+    const double one_query = elapsed_ms(start);
+    EXPECT_EQ(total, total2);
+    std::cout << std::format("{} games: N+1 queries {:.2f} ms, one GROUP BY {:.2f} ms\n", games, n_plus_one, one_query);
+    std::cout << "With a network round trip of 0.5 ms per query (PostgreSQL on another host), N+1 would add "
+              << std::format("{:.0f} ms.\n", games * 0.5);
 }
 
 }  // namespace

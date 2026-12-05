@@ -76,7 +76,6 @@ add_library(chess_storage
     repository.cpp
     sqlite_repository.cpp
     outbox.cpp
-    pg_repository.cpp
 )
 target_link_libraries(chess_storage PUBLIC chess_core chess_version PRIVATE ${_sqlite})
 
@@ -90,10 +89,21 @@ else()
 endif()
 
 find_package(libpqxx CONFIG QUIET)
-if(TARGET libpqxx::pqxx)
+if(TARGET libpqxx::pqxx AND WIN32)
+    # Windows: the backend goes into its own DLL so that pqxx.lib never reaches
+    # the link line of our programs (see the comment in pg_repository.hpp).
+    add_library(chess_storage_pg SHARED pg_repository.cpp repository.cpp)
+    target_link_libraries(chess_storage_pg PUBLIC chess_core PRIVATE libpqxx::pqxx)
+    target_compile_definitions(chess_storage_pg
+        PRIVATE CHESSCPP_PG_BUILDING
+        PUBLIC CHESSCPP_HAS_POSTGRES=1 CHESSCPP_PG_SHARED)
+    target_link_libraries(chess_storage PUBLIC chess_storage_pg)
+elseif(TARGET libpqxx::pqxx)
+    target_sources(chess_storage PRIVATE pg_repository.cpp)
     target_link_libraries(chess_storage PRIVATE libpqxx::pqxx)
     target_compile_definitions(chess_storage PUBLIC CHESSCPP_HAS_POSTGRES=1)
 else()
+    target_sources(chess_storage PRIVATE pg_repository.cpp)  # a stub: returns ErrorCode::Unavailable
     message(STATUS "libpqxx not found: chess_storage builds without the PostgreSQL backend")
 endif()
 

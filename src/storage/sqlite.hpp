@@ -5,7 +5,8 @@
 //   Statement     owns a prepared sqlite3_stmt* (finalized in the destructor)
 //   Transaction   BEGIN in begin(), COMMIT in commit(), ROLLBACK in the
 //                 destructor if commit() was never reached (early return,
-//                 error, exception): the "scope guard" idiom
+//                 error, exception): the "scope guard" idiom. Inside another
+//                 transaction it nests with a SAVEPOINT.
 //
 // Every fallible call returns Result<T> (std::expected<T, DbError>).
 // Objects are move-only: a connection or statement has exactly one owner.
@@ -60,6 +61,7 @@ public:
     // Convenience: the first column of the first row as an integer.
     Result<std::int64_t> query_int(std::string_view sql);
 
+    bool in_transaction() const;  // false in autocommit mode
     std::int64_t last_insert_rowid() const;
     int changes() const;  // rows changed by the most recent INSERT/UPDATE/DELETE
 
@@ -157,9 +159,13 @@ class Transaction {
 public:
     enum class Mode { Deferred, Immediate };  // Immediate takes the write lock at BEGIN
 
+    // If `db` is already in a transaction, this one nests inside it as a
+    // SAVEPOINT: its commit() only releases the savepoint (the outer
+    // transaction decides), its rollback undoes only its own changes.
     static Result<Transaction> begin(Database& db, Mode mode = Mode::Immediate);
 
-    Transaction(Transaction&& other) noexcept : db_(std::exchange(other.db_, nullptr)) {}
+    Transaction(Transaction&& other) noexcept
+        : db_(std::exchange(other.db_, nullptr)), nested_(other.nested_) {}
     Transaction& operator=(Transaction&&) = delete;
     Transaction(const Transaction&) = delete;
     Transaction& operator=(const Transaction&) = delete;
@@ -169,8 +175,9 @@ public:
     Result<void> rollback();
 
 private:
-    explicit Transaction(Database* db) : db_(db) {}
+    Transaction(Database* db, bool nested) : db_(db), nested_(nested) {}
     Database* db_ = nullptr;  // null once committed or rolled back
+    bool nested_ = false;     // a SAVEPOINT inside an outer transaction
 };
 
 }  // namespace chess::storage

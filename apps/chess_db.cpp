@@ -27,6 +27,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -172,9 +173,21 @@ int main(int argc, char** argv) {
             if (args.empty()) return usage();
             auto games = import_games_json(read_file(args[0]));
             if (!games) return report(games.error());
+            // SQLite: one outer transaction makes the import all-or-nothing, and
+            // much faster (one commit instead of one per game; see the lab).
+            // Each add_game's own transaction nests inside it as a SAVEPOINT.
+            std::optional<Transaction> batch;
+            if (sqlite) {
+                auto tx = Transaction::begin(sqlite->database());
+                if (!tx) return report(tx.error());
+                batch.emplace(std::move(*tx));
+            }
             for (const auto& g : *games) {
                 auto id = repo->add_game(g);
-                if (!id) return report(id.error());
+                if (!id) return report(id.error());  // `batch` rolls everything back
+            }
+            if (batch) {
+                if (auto r = batch->commit(); !r) return report(r.error());
             }
             std::cout << std::format("imported {} games\n", games->size());
             return 0;
