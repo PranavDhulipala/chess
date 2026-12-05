@@ -39,6 +39,7 @@ consteval Keys make_keys(std::uint64_t seed) {
     k.black_to_move = splitmix64(seed);
     for (std::size_t i = 1; i < k.castling.size(); ++i) k.castling[i] = splitmix64(seed);
     for (auto& key : k.en_passant_file) key = splitmix64(seed);
+    // STUB (void)seed;
     // END SOLUTION
     return k;
 }

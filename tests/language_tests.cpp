@@ -73,9 +73,10 @@ TEST(Values, BitboardIsAStrongType) {
 }
 
 TEST(CompileTime, AttackTablesAreConstantExpressions) {
-    // These run in the compiler: if the tables were wrong, this file wouldn't build.
+    // The tables are constexpr: usable where a constant is required. (bitboard.hpp
+    // also static_asserts a few entries, so wrong tables don't even compile.)
     constexpr Bitboard knight_g1 = KnightAttacks[6];
-    static_assert(knight_g1.bits() != 0);
+    EXPECT_NE(knight_g1.bits(), 0u);
     EXPECT_EQ(squares_of(KnightAttacks[sq("g1")]), (std::set<std::string>{"e2", "f3", "h3"}));
     EXPECT_EQ(squares_of(KnightAttacks[sq("e4")]),
               (std::set<std::string>{"d2", "f2", "c3", "g3", "c5", "g5", "d6", "f6"}));

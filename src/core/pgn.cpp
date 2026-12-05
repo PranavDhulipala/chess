@@ -322,6 +322,7 @@ std::vector<std::string> movetext_words(const PgnGame& game) {
         if (side == Color::Black) ++number;
         side = ~side;
     }
+    // STUB (void)add_comment;
     // STUB for (const PgnMove& m : game.moves) words.push_back(m.san);
     // END SOLUTION
     words.push_back(game.result);

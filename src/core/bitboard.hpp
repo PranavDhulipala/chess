@@ -115,6 +115,7 @@ consteval AttackTable leaper_attacks(const std::array<Step, N>& steps) {
             if (on_board(f, r)) table[static_cast<std::size_t>(s)].set(make_square(f, r));
         }
     }
+    // STUB (void)steps;
     // END SOLUTION
     return table;
 }

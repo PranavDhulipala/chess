@@ -40,7 +40,7 @@ constexpr int rights_lost(Square s) {
 // `if constexpr` picks one branch at compile time: the other branches are not
 // even instantiated, so generate<Captures> has no runtime test at all.
 template <GenType T>
-constexpr bool wanted(bool capture) {
+constexpr bool wanted([[maybe_unused]] bool capture) {
     // BEGIN SOLUTION(track1): Captures keep captures, Quiets keep the rest, All keeps everything (if constexpr).
     if constexpr (T == GenType::Captures) return capture;
     else if constexpr (T == GenType::Quiets) return !capture;
@@ -300,7 +300,7 @@ void Position::generate_pseudo_legal(MoveList& out) const {
 }
 
 template <GenType T>
-void Position::generate_castling(Square king_from, MoveList& out) const {
+void Position::generate_castling([[maybe_unused]] Square king_from, [[maybe_unused]] MoveList& out) const {
     if constexpr (T == GenType::Captures) {
         return;  // castling never captures
     } else {
@@ -347,6 +347,7 @@ void Position::generate(MoveList& out) const {
         scratch.undo_move(m, undo);
     }
     out.resize_down(kept);
+    // STUB (void)first;
     // END SOLUTION
 }
 

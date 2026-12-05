@@ -15,6 +15,7 @@
 // std::formatter<int> already exists. That is exactly the argument for strong
 // types (see Bitboard); for squares use square_name(s).
 
+#include <algorithm>
 #include <format>
 #include <string_view>
 
