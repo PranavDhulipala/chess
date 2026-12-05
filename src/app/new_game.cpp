@@ -51,6 +51,7 @@ EngineChoice choose_engine(Variant v, EngineKind preferred, bool stockfish_avail
     // Stockfish plays standard chess and Chess960 (UciEngine::supports).
     if (v == Variant::Standard || v == Variant::Chess960) return {EngineKind::Stockfish, {}};
     return {EngineKind::Own, std::format("Stockfish does not play {}: the ChessCpp engine plays it.", variant_name(v))};
+    // STUB (void)v; (void)stockfish_available;
     // STUB return {preferred, {}};
     // END SOLUTION
 }
