@@ -58,7 +58,8 @@ SearchOutcome OwnEngine::run(const SearchRequest& request, std::stop_token cance
     const search::Result r = search_.go(*pos, {}, limits, {}, std::move(cancel));
 
     SearchResult result;
-    InfoLine line{.depth = r.depth, .multipv = 1};
+    InfoLine line;
+    line.depth = r.depth;
     line.score = search::is_mate(r.score) ? Score::mate(search::mate_moves(r.score)) : Score::cp(r.score);
     if (r.best.from != NoSquare) {
         result.bestmove = to_uci(r.best);
