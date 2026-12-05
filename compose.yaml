@@ -1,35 +1,69 @@
 # docker compose up -d       (UNVERIFIED: Docker was not available when this
-#                             was written; see docker/analyzerd.Dockerfile)
+#                             was written; see docker/*.Dockerfile)
 #
-# Clients on the host talk to the daemon through the socket in ./run:
-#   CHESS_ANALYZERD_SOCKET=$PWD/run/analyzerd.sock chess_analyze ping
-# (create ./run first, owned by uid 10001: mkdir run && sudo chown 10001 run)
-#
-# chess_server (track 8) is not here yet. When it lands, add a service built
-# from docker/server.Dockerfile that mounts the same socket volume and gets
-# its TLS key through `secrets:` (security::load_secret reads <NAME>_FILE).
+#   server:     http://127.0.0.1:7878/ (spectator page), /api/live, /api/games;
+#               chess_client --host 127.0.0.1 --port 7878 ...
+#   analyzerd:  clients on the host use the socket in ./run:
+#               CHESS_ANALYZERD_SOCKET=$PWD/run/analyzerd.sock chess_analyze ping
+#               (create ./run first, owned by uid 10001: mkdir run && sudo chown 10001 run)
 name: chesscpp
 
+# Hardening shared by both services: no capabilities, no privilege gain,
+# read-only image, small limits.
+x-hardened: &hardened
+  restart: unless-stopped
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 128
+  mem_limit: 512m
+  cpus: 2
+
 services:
+  server:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: docker/server.Dockerfile
+    image: chesscpp/server:latest
+    ports:
+      - "127.0.0.1:7878:7878"          # loopback only; put a reverse proxy in front for the internet
+    volumes:
+      - chess-data:/var/lib/chess      # the SQLite game database
+    environment: {}
+      # CHESSCPP_CRASH_DIR: /var/lib/chess   # opt-in crash reports
+    # TLS: give the certificate as a file and the key as a secret. The key
+    # file must be private (mode 0600) and owned by uid 10001 or root, or
+    # chess_server refuses it (security::read_secret_file).
+    # command: ["--bind", "0.0.0.0", "--db", "/var/lib/chess/games.db",
+    #           "--tls-cert", "/run/secrets/tls_cert", "--tls-port", "7879"]
+    # environment:
+    #   CHESS_SERVER_TLS_KEY_FILE: /run/secrets/tls_key
+    # secrets: [tls_cert, tls_key]
+    # ports: ["127.0.0.1:7879:7879"]
+
   analyzerd:
+    <<: *hardened
     build:
       context: .
       dockerfile: docker/analyzerd.Dockerfile
     image: chesscpp/analyzerd:latest
-    restart: unless-stopped
-    user: "10001:10001"
-    read_only: true                    # no writable files in the image ...
-    tmpfs:
-      - /tmp:size=16m,mode=1777        # ... except scratch space
     volumes:
       - ./run:/run/chess               # the Unix socket, shared with the host
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     network_mode: none                 # a Unix-socket service needs no network
-    pids_limit: 128
-    mem_limit: 512m
-    cpus: 2
     environment:
       CHESS_ANALYZERD_SOCKET: /run/chess/analyzerd.sock
       # CHESSCPP_CRASH_DIR: /run/chess   # opt-in crash reports
+
+volumes:
+  chess-data:
+
+# secrets:
+#   tls_cert:
+#     file: ./secrets/server.crt
+#   tls_key:
+#     file: ./secrets/server.key       # never commit it: .gitignore and .dockerignore exclude secrets/

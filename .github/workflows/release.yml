@@ -5,8 +5,8 @@
 #      hardening check and the reproducibility check (two builds, same bytes);
 #      the tests.
 #   2. Windows: the app and tools as a zip.
-#   3. SBOM (CycloneDX) for both, and a vulnerability scan of the SBOM and
-#      of the container image (fails on critical findings with a fix).
+#   3. SBOM (CycloneDX) for both, and a vulnerability scan of the SBOMs and of the
+#      container images (chess_analyzerd, chess_server) (fails on critical findings with a fix).
 #   4. Keyless signing with Sigstore cosign: the workflow's own OIDC identity
 #      signs the artifacts; no private key exists anywhere.
 #   5. A draft GitHub release with everything attached, for a human to publish.
@@ -52,7 +52,8 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build g++-14 libgtest-dev libssl-dev stockfish diffoscope
+          sudo apt-get install -y ninja-build g++-14 libgtest-dev libssl-dev \
+              libasio-dev nlohmann-json3-dev libsqlite3-dev stockfish diffoscope
 
       - name: The tag matches the version in CMakeLists.txt
         run: |
@@ -123,31 +124,44 @@ jobs:
           path: chesscpp-*-windows-x64.zip*
 
   image:
-    name: Container image (built and scanned, not pushed)
+    name: Container image ${{ matrix.image }} (built, scanned and smoke-tested; not pushed)
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [analyzerd, server]
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
       - name: Build
         run: |
-          docker build -f docker/analyzerd.Dockerfile \
+          docker build -f docker/${{ matrix.image }}.Dockerfile \
               --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
-              -t chesscpp/analyzerd:"$TAG" .
+              -t chesscpp/${{ matrix.image }}:"$TAG" .
       - name: Scan the image
         uses: aquasecurity/trivy-action@0.28.0
         with:
-          image-ref: chesscpp/analyzerd:${{ env.TAG }}
+          image-ref: chesscpp/${{ matrix.image }}:${{ env.TAG }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
-      - name: Smoke test (healthcheck command)
+      - name: Smoke test (analyzerd)
+        if: matrix.image == 'analyzerd'
         run: |
           mkdir -m 0777 run
           docker run -d --name analyzerd -v "$PWD/run:/run/chess" chesscpp/analyzerd:"$TAG"
           sleep 3
           docker exec analyzerd /opt/chesscpp/bin/chess_analyze ping
           docker rm -f analyzerd
+      - name: Smoke test (server)
+        if: matrix.image == 'server'
+        run: |
+          docker run -d --name server -p 127.0.0.1:7878:7878 chesscpp/server:"$TAG"
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:7878/api/live && break; sleep 1; done
+          sleep 35   # one HEALTHCHECK interval
+          test "$(docker inspect -f '{{.State.Health.Status}}' server)" = healthy
+          docker rm -f server
 
   scan:
     name: Vulnerability scan of the SBOMs
