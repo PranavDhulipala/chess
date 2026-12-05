@@ -216,8 +216,12 @@ TEST(ProtocolEvolution, AV1ClientOnlyEverReceivesV1Frames) {
         EXPECT_EQ(payload_version(*frame), V1);
         auto env = decode_binary(*frame, V1);
         ASSERT_TRUE(env) << env.error();
-        if (i == 0) EXPECT_EQ(std::get<Welcome>(env->body).version, 1u);
-        if (i == 1) EXPECT_EQ(std::get<Pong>(env->body).nonce, 42u);
+        if (i == 0) {
+            EXPECT_EQ(std::get<Welcome>(env->body).version, 1u);
+        }
+        if (i == 1) {
+            EXPECT_EQ(std::get<Pong>(env->body).nonce, 42u);
+        }
     }
 }
 

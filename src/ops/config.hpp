@@ -30,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace chess::ops {
@@ -37,6 +38,14 @@ namespace chess::ops {
 enum class OptionType { String, Int, Bool };
 
 struct OptionSpec {
+    // A constructor, not an aggregate: a table row can stop after any
+    // field without -Wmissing-field-initializers.
+    OptionSpec(std::string key_, OptionType type_ = OptionType::String, std::string default_value_ = {}, std::string help_ = {},
+               std::int64_t min_ = 0, std::int64_t max_ = std::numeric_limits<std::int64_t>::max(),
+               std::vector<std::string> choices_ = {}, std::vector<std::string> aliases_ = {})
+        : key(std::move(key_)), type(type_), default_value(std::move(default_value_)), help(std::move(help_)), min(min_), max(max_),
+          choices(std::move(choices_)), aliases(std::move(aliases_)) {}
+
     std::string key;  // snake_case: "drain_timeout_s" -> --drain-timeout-s, CHESSCPP_DRAIN_TIMEOUT_S
     OptionType type = OptionType::String;
     std::string default_value;
