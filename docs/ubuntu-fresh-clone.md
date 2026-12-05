@@ -187,3 +187,20 @@ run them. Check them first on a machine that can:
    Check that Prometheus shows the `chess_server` target as up, the Grafana
    dashboard has data under `chess_load`, and that `deploy/rollback.sh`
    rolls a bad version back. None of `deploy/` has run yet.
+
+## 8. Next work on this machine: 10D and track 14
+
+Both are planned in [ROADMAP.md](../ROADMAP.md) and not started; they were
+left for this machine because training needs the GPU.
+
+1. Once section 7 passes (CUDA above all), install PyTorch with CUDA in a venv
+   (`pip install torch` from the PyTorch site's CUDA selector) and check
+   `python -c "import torch; print(torch.cuda.is_available())"`.
+2. **10D, self-play retraining:** start with the C++ self-play generator
+   (our engine, fixed nodes per move, positions labelled with score and
+   result), then a PyTorch trainer that exports the existing `.nnue` format,
+   then the SPRT gate against PeSTO (`chess_match --sprt`). The baseline to
+   beat is in `docs/labs/track09.md`, section 6.
+3. **Track 14, AlphaZero-style:** needs ONNX Runtime with the CUDA execution
+   provider (or LibTorch) as a new optional dependency, found with
+   `find_package(... QUIET)` like the others.
