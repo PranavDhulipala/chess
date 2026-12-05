@@ -76,6 +76,7 @@ private:
     int elo_ = 0;
     bool infinite_ = false;  // the current search is "go infinite"
     EvalChoice eval_;
+    Variant variant_ = Variant::Standard;  // track 13: "UCI_Variant" / "UCI_Chess960"
     std::string eval_description_;
     std::jthread thinker_;
 };

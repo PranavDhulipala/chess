@@ -43,7 +43,7 @@ public:
     std::unique_ptr<Evaluator> clone() const override;
 
     void reset(const Position& root) override { eval_.reset(root); }
-    void push(const Position& before, const Move& m) override { eval_.push(before, m); }
+    void push(const Position& before, const Move& m) override;  // variants: a null frame
     void push_null() override { eval_.push_null(); }
     void pop() override { eval_.pop(); }
 

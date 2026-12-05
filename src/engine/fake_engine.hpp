@@ -19,7 +19,7 @@ public:
 
     void search_async(SearchRequest request, SearchCallback done) override {
         ++searches_;
-        auto pos = Position::from_fen(request.fen);
+        auto pos = Position::from_fen(request.fen, request.variant);
         if (!pos) return done(std::unexpected("invalid position: " + pos.error()));
         SearchResult r;
         const auto moves = pos->legal_moves();
@@ -34,6 +34,7 @@ public:
     }
     void stop() override {}
     void cancel_pending() override {}
+    bool supports(Variant) const override { return true; }
 
     int searches() const { return searches_; }
 

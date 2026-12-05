@@ -6,6 +6,7 @@
 #include <system_error>
 
 #include "search/score.hpp"
+#include "search/variant_eval.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -56,8 +57,22 @@ NnueEvaluator::NnueEvaluator(std::shared_ptr<const nnue::Network> net, std::stri
     : eval_(std::move(net)), label_(std::move(label)) {}
 
 int NnueEvaluator::evaluate(const Position& pos) const {
+    // Track 13: the network was trained on standard chess, and its incremental
+    // update knows nothing of drops, explosions or king-takes-rook castling. In a
+    // variant, evaluate from scratch and add the variant terms (push() keeps the
+    // stack depth right with null frames, so the accumulators are not used).
+    if (pos.variant() != Variant::Standard) [[unlikely]]
+        return clamp_eval(eval_.evaluate(pos) + variant_bonus(pos));
     if (eval_.depth() == 0) return evaluate_from_scratch(pos);  // not inside a search
     return clamp_eval(eval_.evaluate_incremental());
+}
+
+void NnueEvaluator::push(const Position& before, const Move& m) {
+    if (before.variant() != Variant::Standard) [[unlikely]] {
+        eval_.push_null();  // depth only: evaluate() works from scratch in variants
+        return;
+    }
+    eval_.push(before, m);
 }
 
 int NnueEvaluator::evaluate_from_scratch(const Position& pos) const { return clamp_eval(eval_.evaluate(pos)); }

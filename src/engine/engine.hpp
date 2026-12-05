@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "core/variant.hpp"
 #include "engine/uci.hpp"
 
 namespace chess {
@@ -32,6 +33,7 @@ struct SearchRequest {
     std::chrono::milliseconds movetime{500};
     int multipv = 1;          // how many best lines to report
     Strength strength = Strength::full();
+    Variant variant = Variant::Standard;  // track 13: the rules `fen` follows (see supports())
 };
 
 struct SearchResult {
@@ -62,6 +64,12 @@ public:
     // Drops every queued search (their callbacks get "cancelled") and stops
     // the running one.
     virtual void cancel_pending() = 0;
+
+    // Track 13: whether this engine can search positions of variant `v`. A
+    // search for an unsupported variant fails with an error. Most engines
+    // know standard chess only; Stockfish adds Chess960 (UCI_Chess960); our
+    // own engine plays every Variant.
+    virtual bool supports(Variant v) const { return v == Variant::Standard; }
 
     // Convenience: the same search as a std::future. Built on search_async,
     // so each engine implements only one way of searching.

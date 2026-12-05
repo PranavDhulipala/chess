@@ -290,9 +290,10 @@ target_compile_definitions(track3_tests PRIVATE
 add_subdirectory(fuzz)
 
 # Track 13: game modes, variants and practice. variant_tests: the rules in
-# chess_core (perft against published numbers); variant_engine_tests: the
-# own engine on variants; practice_tests: scenarios, handicaps, game modes.
-chess_test(variant_tests track13 TIMEOUT 180 tests/variant_tests.cpp)
+# chess_core (perft against published numbers) and the engines (own engine,
+# Stockfish 960); practice_tests: scenarios, handicaps, game modes.
+chess_test(variant_tests track13 TIMEOUT 180 tests/variant_tests.cpp tests/variant_engine_tests.cpp)
+target_link_libraries(variant_tests PRIVATE chess_own_engine)
 
 # End to end: run the real program, check what it prints. PASS_REGULAR_EXPRESSION
 # replaces the exit-code check, so error paths can be tested too.

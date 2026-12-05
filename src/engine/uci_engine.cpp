@@ -197,11 +197,18 @@ void UciEngine::worker_loop(std::stop_token stop) {
 SearchOutcome UciEngine::run_search(const SearchRequest& request) {
     // Stockfish crashes on impossible positions (e.g. the side not to move in
     // check), so check the position with our own rules first.
-    if (auto pos = Position::from_fen(request.fen); !pos) return std::unexpected("invalid position: " + pos.error());
+    if (!supports(request.variant))
+        return std::unexpected(std::format("this engine does not play {}", variant_name(request.variant)));
+    if (auto pos = Position::from_fen(request.fen, request.variant); !pos)
+        return std::unexpected("invalid position: " + pos.error());
 
     // BEGIN SOLUTION(track4): Set options, sync with isready, send position + go, then collect info lines until bestmove, with a deadline.
     apply_strength(request.strength);
     set_option("MultiPV", std::to_string(std::max(1, request.multipv)));
+    // Track 13: Chess960 castles king-takes-rook ("e1h1"), as our own notation does.
+    // Sent only once a 960 game has been asked for, so standard sessions see nothing new.
+    if (request.variant == Variant::Chess960 || option_cache_.contains("UCI_Chess960"))
+        set_option("UCI_Chess960", request.variant == Variant::Chess960 ? "true" : "false");
     send("isready");
     if (!wait_for_line("readyok", options_.startup_timeout)) return std::unexpected("engine: no answer to isready");
 
