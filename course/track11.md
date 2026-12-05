@@ -55,7 +55,7 @@ hardening check and the reproducibility check need Linux (WSL is fine).
 - **Reproducible builds** let anyone check that a binary came from the source
   it claims: the same commit, built twice, gives identical bytes. Builds
   differ because of embedded paths, timestamps, file order, locale, and
-  archive metadata; each has a fix (see `cmake/reproducible.cmake`).
+  archive metadata; each has a fix (see the reproducible-builds section of `cmake/ChessBuildOptions.cmake`).
 
 ## Steps
 
@@ -120,7 +120,7 @@ Do them in order. After each step, build and run `ctest -L track11`
     pipe (EOF means the exec worked). Test: `Sandbox.AFailingHookFailsTheSpawn`.
 13. **Fuzz** the formats: build with the `linux-clang-fuzz` preset and run
     `fuzz_fen`, `fuzz_pgn` and `fuzz_daemon_protocol` for a few minutes each
-    (commands in `cmake/fuzzing.cmake`). Anything found: minimise, fix, add
+    (commands in `fuzz/CMakeLists.txt`). Anything found: minimise, fix, add
     the input to the corpus. Then do Lab 1.
 
 Release engineering (no exercise blocks: read, run, and explain):
@@ -130,7 +130,7 @@ Release engineering (no exercise blocks: read, run, and explain):
     column means. On Windows, `dumpbin /headers` shows the
     `Guard`/`Dynamic base`/`NX compatible` bits.
 15. **Reproducible build**: `tools/check-reproducible.sh` (Linux). Read
-    `cmake/reproducible.cmake` and say which leak each flag stops.
+    the reproducible-builds part of `cmake/ChessBuildOptions.cmake` and say which leak each flag stops.
 16. **Release**: read `CHANGELOG.md`, run `tools/release.sh 0.3.0` (a dry
     run), then read `.github/workflows/release.yml` end to end: SBOM
     (`tools/generate-sbom.py`), scanning, keyless signing with cosign, the
