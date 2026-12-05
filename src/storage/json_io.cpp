@@ -27,7 +27,8 @@ std::string export_games_json(std::span<const GameRecord> games) {
 namespace {
 
 // A string field that may be missing (-> fallback) but must be a string if present.
-Result<std::string> optional_string(const json& object, const char* key, std::string fallback, std::size_t index) {
+[[maybe_unused]] Result<std::string> optional_string(  // maybe_unused: only the solution calls it
+    const json& object, const char* key, std::string fallback, std::size_t index) {
     auto it = object.find(key);
     if (it == object.end() || it->is_null()) return fallback;
     if (!it->is_string())

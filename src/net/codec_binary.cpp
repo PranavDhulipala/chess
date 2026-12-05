@@ -131,7 +131,7 @@ bool decode_alternative(BinaryReader& r, Message& out, std::uint32_t version) {
     return [&]<std::size_t... F>(std::index_sequence<F...>) {
         // BEGIN SOLUTION(track12): Schema evolution, reading: read field F only if since_version<T>(F) <= version (a v1 payload has no v2 fields; they keep their defaults).
         return ((since_version<T>(F) > version || get(r, std::get<F>(fields))) && ...);
-        // STUB (void)version;
+        // STUB (void)version; (void)sizeof(T);  // T is for since_version<T>
         // STUB return (get(r, std::get<F>(fields)) && ...);
         // END SOLUTION
     }(std::make_index_sequence<std::tuple_size_v<decltype(fields)>>{});
