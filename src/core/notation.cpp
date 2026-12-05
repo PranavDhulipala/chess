@@ -16,7 +16,9 @@ std::string to_uci(const Move& m) {
 std::optional<Move> parse_uci(const Position& pos, std::string_view uci) {
     std::string wanted(uci);
     std::ranges::transform(wanted, wanted.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    for (const Move& m : pos.legal_moves())
+    MoveList legal;
+    pos.generate(legal);
+    for (const Move& m : legal)
         if (to_uci(m) == wanted) return m;
     return std::nullopt;
 }
@@ -38,7 +40,9 @@ std::string to_san(const Position& pos, const Move& m) {
         san += piece_letter(piece.type);
         // Disambiguation: another identical piece can also reach the target square.
         bool ambiguous = false, same_file = false, same_rank = false;
-        for (const Move& other : pos.legal_moves()) {
+        MoveList legal;
+        pos.generate(legal);
+        for (const Move& other : legal) {
             if (other.to != m.to || other.from == m.from || pos.at(other.from) != piece) continue;
             ambiguous = true;
             same_file |= file_of(other.from) == file_of(m.from);
@@ -54,7 +58,11 @@ std::string to_san(const Position& pos, const Move& m) {
     }
 
     const Position next = pos.after(m);
-    if (next.in_check()) san += next.legal_moves().empty() ? '#' : '+';
+    if (next.in_check()) {
+        MoveList replies;
+        next.generate(replies);
+        san += replies.empty() ? '#' : '+';
+    }
     return san;
 }
 
@@ -66,7 +74,9 @@ std::optional<Move> parse_san(const Position& pos, std::string_view san) {
         return out;
     };
     const std::string wanted = strip(san);
-    for (const Move& m : pos.legal_moves())
+    MoveList legal;
+    pos.generate(legal);
+    for (const Move& m : legal)
         if (strip(to_san(pos, m)) == wanted) return m;
     return std::nullopt;
 }

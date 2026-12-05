@@ -5,22 +5,23 @@
 #include <sstream>
 #include <utility>
 
+#include "core/bitboard.hpp"
+#include "core/zobrist.hpp"
+
 namespace chess {
 
 namespace {
 
-// A step on the board as (file delta, rank delta).
-struct Step {
-    int df;
-    int dr;
-};
-
-constexpr std::array<Step, 8> KnightSteps{{{1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}}};
-constexpr std::array<Step, 8> KingSteps{{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}};
-constexpr std::array<Step, 4> RookDirections{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
-constexpr std::array<Step, 4> BishopDirections{{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
 constexpr std::array<PieceType, 4> PromotionTypes{PieceType::Queen, PieceType::Rook, PieceType::Bishop,
                                                   PieceType::Knight};
+
+// Are two squares on one rank, file or diagonal?
+constexpr bool aligned(Square a, Square b) {
+    const int df = file_of(a) - file_of(b), dr = rank_of(a) - rank_of(b);
+    return df == 0 || dr == 0 || df == dr || df == -dr;
+}
+
+constexpr std::size_t idx(Color c) { return static_cast<std::size_t>(c); }
 
 // Which castling rights disappear when a piece moves from (or is captured on) a square.
 constexpr int rights_lost(Square s) {
@@ -33,6 +34,20 @@ constexpr int rights_lost(Square s) {
         case 63: return BlackKingSide;                    // h8 rook
         default: return NoCastling;
     }
+}
+
+// Does a move that is (or isn't) a capture belong in a GenType::T list?
+// `if constexpr` picks one branch at compile time: the other branches are not
+// even instantiated, so generate<Captures> has no runtime test at all.
+template <GenType T>
+constexpr bool wanted(bool capture) {
+    // BEGIN SOLUTION(track1): Captures keep captures, Quiets keep the rest, All keeps everything (if constexpr).
+    if constexpr (T == GenType::Captures) return capture;
+    else if constexpr (T == GenType::Quiets) return !capture;
+    else return true;
+    // STUB (void)capture;
+    // STUB return true;
+    // END SOLUTION
 }
 
 }  // namespace
@@ -98,13 +113,17 @@ std::expected<Position, std::string> Position::from_fen(std::string_view fen) {
     int white_kings = 0, black_kings = 0;
     for (Square s = 0; s < 64; ++s) {
         const Piece p = pos.at(s);
-        if (p.type == PieceType::King) (p.color == Color::White ? white_kings : black_kings)++;
+        if (p.type == PieceType::King) {
+            (p.color == Color::White ? white_kings : black_kings)++;
+            pos.kings_[idx(p.color)] = s;
+        }
         if (p.type == PieceType::Pawn && (rank_of(s) == 0 || rank_of(s) == 7))
             return std::unexpected("pawns cannot stand on the first or last rank");
     }
     if (white_kings != 1 || black_kings != 1) return std::unexpected("each side needs exactly one king");
     if (pos.is_attacked(pos.king_square(~pos.side_), pos.side_))
         return std::unexpected("the side not to move is in check");
+    pos.key_ = pos.compute_hash();
     return pos;
 }
 
@@ -136,33 +155,56 @@ std::string Position::fen() const {
 }
 
 // ---------------------------------------------------------------------------
+// Hashing
+// ---------------------------------------------------------------------------
+
+std::uint64_t Position::compute_hash() const {
+    // BEGIN SOLUTION(track2): XOR together the keys of every piece, the side to move, castling and en passant.
+    std::uint64_t key = 0;
+    for (Square s = 0; s < 64; ++s)
+        if (!at(s).empty()) key ^= zobrist::piece(at(s), s);
+    if (side_ == Color::Black) key ^= zobrist::keys.black_to_move;
+    key ^= zobrist::castling(castling_);
+    key ^= zobrist::en_passant(en_passant_);
+    return key;
+    // STUB return 0;
+    // END SOLUTION
+}
+
+void Position::put(Square s, Piece p) {
+    square(s) = p;
+    // BEGIN SOLUTION(track2): Incremental hash, part 1: XOR the piece's key in.
+    key_ ^= zobrist::piece(p, s);
+    // END SOLUTION
+}
+
+Piece Position::remove(Square s) {
+    const Piece p = std::exchange(square(s), NoPiece);
+    // BEGIN SOLUTION(track2): Incremental hash, part 2: XOR the piece's key out (XOR is its own inverse).
+    key_ ^= zobrist::piece(p, s);
+    // END SOLUTION
+    return p;
+}
+
+// ---------------------------------------------------------------------------
 // Attacks
 // ---------------------------------------------------------------------------
 
-Square Position::king_square(Color c) const {
-    for (Square s = 0; s < 64; ++s)
-        if (at(s) == Piece{PieceType::King, c}) return s;
-    return NoSquare;
-}
-
 bool Position::is_attacked(Square s, Color by) const {
     if (s == NoSquare) return false;
-    const int f = file_of(s), r = rank_of(s);
-    auto piece_at = [&](int df, int dr) {
-        return on_board(f + df, r + dr) ? at(make_square(f + df, r + dr)) : NoPiece;
+    const auto sq = static_cast<std::size_t>(s);
+    auto any_of = [&](Bitboard from, PieceType t) {
+        for (const Square f : from)
+            if (at(f) == Piece{t, by}) return true;
+        return false;
     };
-    auto is = [&](Piece p, PieceType t) { return p.type == t && p.color == by; };
-
-    // A white pawn attacks diagonally upward, so it would sit one rank *below* s.
-    const int pawn_dr = by == Color::White ? -1 : 1;
-    if (is(piece_at(-1, pawn_dr), PieceType::Pawn) || is(piece_at(1, pawn_dr), PieceType::Pawn)) return true;
-
-    for (const auto [df, dr] : KnightSteps)
-        if (is(piece_at(df, dr), PieceType::Knight)) return true;
-    for (const auto [df, dr] : KingSteps)
-        if (is(piece_at(df, dr), PieceType::King)) return true;
+    // A pawn of `by` attacks s if it stands where a pawn of the *other* color on s would attack.
+    if (any_of(pawn_attacks_of(~by)[sq], PieceType::Pawn)) return true;
+    if (any_of(KnightAttacks[sq], PieceType::Knight)) return true;
+    if (any_of(KingAttacks[sq], PieceType::King)) return true;
 
     // Sliding pieces: walk outward until the first piece in each direction.
+    const int f = file_of(s), r = rank_of(s);
     auto slider_hits = [&](const auto& directions, PieceType slider) {
         for (const auto [df, dr] : directions) {
             for (int nf = f + df, nr = r + dr; on_board(nf, nr); nf += df, nr += dr) {
@@ -182,36 +224,31 @@ bool Position::is_attacked(Square s, Color by) const {
 //
 // Approach: generate "pseudo-legal" moves (moves that follow how pieces move,
 // but may leave our own king in check), then keep only those after which our
-// king is not attacked. Simple and reliable; fast enough for a GUI and for
-// perft tests. (Engines like Stockfish use bitboards to be ~100x faster.)
+// king is not attacked. Moves go into a fixed-capacity MoveList, so nothing
+// here allocates. (Engines like Stockfish use bitboards to be faster still.)
 // ---------------------------------------------------------------------------
 
-void Position::generate_pseudo_legal(std::vector<Move>& out) const {
+template <GenType T>
+void Position::generate_pseudo_legal(MoveList& out) const {
     const Color us = side_;
+    // A target square: empty (quiet move) or an enemy piece (capture).
+    auto add = [&](Square from, Square to) {
+        const Piece target = at(to);
+        if (target.empty() ? wanted<T>(false) : (target.color != us && wanted<T>(true))) out.push_back({from, to});
+    };
     for (Square from = 0; from < 64; ++from) {
         const Piece p = at(from);
         if (p.empty() || p.color != us) continue;
         const int f = file_of(from), r = rank_of(from);
+        const auto sq = static_cast<std::size_t>(from);
 
-        // Knight and king: a fixed set of one-jump targets.
-        auto add_steps = [&](const auto& steps) {
-            for (const auto [df, dr] : steps) {
-                if (!on_board(f + df, r + dr)) continue;
-                const Square to = make_square(f + df, r + dr);
-                if (at(to).empty() || at(to).color != us) out.push_back({from, to});
-            }
-        };
         // Bishop, rook, queen: slide until blocked; may capture the blocker.
         auto add_slides = [&](const auto& directions) {
             for (const auto [df, dr] : directions) {
                 for (int nf = f + df, nr = r + dr; on_board(nf, nr); nf += df, nr += dr) {
                     const Square to = make_square(nf, nr);
-                    if (at(to).empty()) {
-                        out.push_back({from, to});
-                        continue;
-                    }
-                    if (at(to).color != us) out.push_back({from, to});
-                    break;
+                    add(from, to);
+                    if (!at(to).empty()) break;
                 }
             }
         };
@@ -229,23 +266,24 @@ void Position::generate_pseudo_legal(std::vector<Move>& out) const {
                     }
                 };
                 // Forward: one square, or two from the starting rank.
-                if (on_board(f, r + dir) && at(make_square(f, r + dir)).empty()) {
+                if (wanted<T>(false) && at(make_square(f, r + dir)).empty()) {
                     add_pawn_move(make_square(f, r + dir));
                     const Square two = make_square(f, r + 2 * dir);
                     if (r == start_rank && at(two).empty())
                         out.push_back({from, two, PieceType::None, MoveFlag::DoublePush});
                 }
                 // Diagonal captures, including en passant.
-                for (const int df : {-1, 1}) {
-                    if (!on_board(f + df, r + dir)) continue;
-                    const Square to = make_square(f + df, r + dir);
-                    if (!at(to).empty() && at(to).color != us) add_pawn_move(to);
-                    else if (at(to).empty() && to == en_passant_)
-                        out.push_back({from, to, PieceType::None, MoveFlag::EnPassant});
+                if (wanted<T>(true)) {
+                    for (const Square to : pawn_attacks_of(us)[sq]) {
+                        if (!at(to).empty() && at(to).color != us) add_pawn_move(to);
+                        else if (to == en_passant_) out.push_back({from, to, PieceType::None, MoveFlag::EnPassant});
+                    }
                 }
                 break;
             }
-            case PieceType::Knight: add_steps(KnightSteps); break;
+            case PieceType::Knight:
+                for (const Square to : KnightAttacks[sq]) add(from, to);
+                break;
             case PieceType::Bishop: add_slides(BishopDirections); break;
             case PieceType::Rook: add_slides(RookDirections); break;
             case PieceType::Queen:
@@ -253,91 +291,159 @@ void Position::generate_pseudo_legal(std::vector<Move>& out) const {
                 add_slides(BishopDirections);
                 break;
             case PieceType::King:
-                add_steps(KingSteps);
-                generate_castling(from, out);
+                for (const Square to : KingAttacks[sq]) add(from, to);
+                generate_castling<T>(from, out);
                 break;
             case PieceType::None: break;
         }
     }
 }
 
-void Position::generate_castling(Square king_from, std::vector<Move>& out) const {
-    const Color us = side_, them = ~side_;
-    const int rank = us == Color::White ? 0 : 7;
-    if (king_from != make_square(4, rank) || is_attacked(king_from, them)) return;
+template <GenType T>
+void Position::generate_castling(Square king_from, MoveList& out) const {
+    if constexpr (T == GenType::Captures) {
+        return;  // castling never captures
+    } else {
+        const Color us = side_, them = ~side_;
+        const int rank = us == Color::White ? 0 : 7;
+        if (king_from != make_square(4, rank) || is_attacked(king_from, them)) return;
 
-    auto empty = [&](int file) { return at(make_square(file, rank)).empty(); };
-    auto safe = [&](int file) { return !is_attacked(make_square(file, rank), them); };
-    auto our_rook = [&](int file) { return at(make_square(file, rank)) == Piece{PieceType::Rook, us}; };
+        auto empty = [&](int file) { return at(make_square(file, rank)).empty(); };
+        auto safe = [&](int file) { return !is_attacked(make_square(file, rank), them); };
+        auto our_rook = [&](int file) { return at(make_square(file, rank)) == Piece{PieceType::Rook, us}; };
 
-    const int king_side = us == Color::White ? WhiteKingSide : BlackKingSide;
-    const int queen_side = us == Color::White ? WhiteQueenSide : BlackQueenSide;
+        const int king_side = us == Color::White ? WhiteKingSide : BlackKingSide;
+        const int queen_side = us == Color::White ? WhiteQueenSide : BlackQueenSide;
 
-    // The king may not pass through or land on an attacked square.
-    if ((castling_ & king_side) && our_rook(7) && empty(5) && empty(6) && safe(5) && safe(6))
-        out.push_back({king_from, make_square(6, rank), PieceType::None, MoveFlag::CastleKing});
-    if ((castling_ & queen_side) && our_rook(0) && empty(1) && empty(2) && empty(3) && safe(3) && safe(2))
-        out.push_back({king_from, make_square(2, rank), PieceType::None, MoveFlag::CastleQueen});
+        // The king may not pass through or land on an attacked square.
+        if ((castling_ & king_side) && our_rook(7) && empty(5) && empty(6) && safe(5) && safe(6))
+            out.push_back({king_from, make_square(6, rank), PieceType::None, MoveFlag::CastleKing});
+        if ((castling_ & queen_side) && our_rook(0) && empty(1) && empty(2) && empty(3) && safe(3) && safe(2))
+            out.push_back({king_from, make_square(2, rank), PieceType::None, MoveFlag::CastleQueen});
+    }
 }
+
+template <GenType T>
+void Position::generate(MoveList& out) const {
+    const std::size_t first = out.size();
+    generate_pseudo_legal<T>(out);
+    // BEGIN SOLUTION(track2): Keep only legal moves: on one scratch copy, do_move, test our king, undo_move; compact in place.
+    Position scratch = *this;
+    const Color us = side_;
+    const Square king = king_square(us);
+    const bool check = is_attacked(king, ~us);
+    std::size_t kept = first;
+    for (std::size_t i = first; i < out.size(); ++i) {
+        const Move m = out[i];
+        // Shortcut (found by profiling): when we're not in check, a move can only expose our
+        // king if the piece stood on a line through the king (a pin), or is the king itself,
+        // or is en passant (which removes two pieces from a rank). Most moves are none of those.
+        if (!check && m.from != king && m.flag != MoveFlag::EnPassant && !aligned(m.from, king)) {
+            out[kept++] = m;
+            continue;
+        }
+        const UndoInfo undo = scratch.do_move(m);
+        if (!scratch.is_attacked(scratch.king_square(us), ~us)) out[kept++] = m;
+        scratch.undo_move(m, undo);
+    }
+    out.resize_down(kept);
+    // END SOLUTION
+}
+
+template void Position::generate<GenType::All>(MoveList&) const;
+template void Position::generate<GenType::Captures>(MoveList&) const;
+template void Position::generate<GenType::Quiets>(MoveList&) const;
 
 std::vector<Move> Position::legal_moves() const {
-    std::vector<Move> moves;
-    moves.reserve(64);
-    generate_pseudo_legal(moves);
-    const Color us = side_;
-    std::erase_if(moves, [&](const Move& m) {
-        const Position next = after(m);
-        return next.is_attacked(next.king_square(us), ~us);  // would leave our king in check
-    });
-    return moves;
+    MoveList list;
+    generate(list);
+    return {list.begin(), list.end()};
+}
+
+std::pmr::vector<Move> Position::legal_moves(std::pmr::memory_resource* resource) const {
+    MoveList list;
+    generate(list);
+    return std::pmr::vector<Move>(list.begin(), list.end(), resource);
 }
 
 // ---------------------------------------------------------------------------
-// Making moves
+// Making and unmaking moves
 // ---------------------------------------------------------------------------
 
-void Position::make_move(const Move& m) {
+UndoInfo Position::do_move(const Move& m) {
+    UndoInfo undo{NoPiece, castling_, en_passant_, halfmove_clock_, key_};
     const Piece moving = at(m.from);
-    const bool capture = !at(m.to).empty() || m.flag == MoveFlag::EnPassant;
+    const Color us = moving.color;
+    const int rank = rank_of(m.from);
+
+    if (m.flag == MoveFlag::EnPassant) remove(make_square(file_of(m.to), rank));  // the pawn beside us
+    else if (!at(m.to).empty()) undo.captured = remove(m.to);
+    const bool capture = m.flag == MoveFlag::EnPassant || !undo.captured.empty();
     halfmove_clock_ = (moving.type == PieceType::Pawn || capture) ? 0 : halfmove_clock_ + 1;
 
-    square(m.to) = moving;
-    square(m.from) = NoPiece;
+    remove(m.from);
+    put(m.to, m.flag == MoveFlag::Promotion ? Piece{m.promotion, us} : moving);
+    if (moving.type == PieceType::King) kings_[idx(us)] = m.to;
+    if (m.flag == MoveFlag::CastleKing) put(make_square(5, rank), remove(make_square(7, rank)));    // rook h -> f
+    if (m.flag == MoveFlag::CastleQueen) put(make_square(3, rank), remove(make_square(0, rank)));   // rook a -> d
 
-    const int rank = rank_of(m.from);
-    switch (m.flag) {
-        case MoveFlag::EnPassant:  // the captured pawn is beside us, not on the target square
-            square(make_square(file_of(m.to), rank)) = NoPiece;
-            break;
-        case MoveFlag::CastleKing:  // rook h -> f
-            square(make_square(5, rank)) = std::exchange(square(make_square(7, rank)), NoPiece);
-            break;
-        case MoveFlag::CastleQueen:  // rook a -> d
-            square(make_square(3, rank)) = std::exchange(square(make_square(0, rank)), NoPiece);
-            break;
-        case MoveFlag::Promotion:
-            square(m.to) = Piece{m.promotion, moving.color};
-            break;
-        case MoveFlag::Normal:
-        case MoveFlag::DoublePush: break;
-    }
-
+    // BEGIN SOLUTION(track2): Incremental hash, part 3: XOR out the old castling/en passant keys, XOR in the new ones and the side key.
+    key_ ^= zobrist::castling(castling_) ^ zobrist::en_passant(en_passant_) ^ zobrist::keys.black_to_move;
     castling_ = static_cast<std::uint8_t>(castling_ & ~(rights_lost(m.from) | rights_lost(m.to)));
-
     // Record the en passant square only if an enemy pawn could actually use it.
     en_passant_ = NoSquare;
     if (m.flag == MoveFlag::DoublePush) {
         for (const int df : {-1, 1}) {
             const int nf = file_of(m.to) + df;
-            if (on_board(nf, rank_of(m.to)) &&
-                at(make_square(nf, rank_of(m.to))) == Piece{PieceType::Pawn, ~moving.color})
+            if (on_board(nf, rank_of(m.to)) && at(make_square(nf, rank_of(m.to))) == Piece{PieceType::Pawn, ~us})
                 en_passant_ = make_square(file_of(m.to), (rank_of(m.from) + rank_of(m.to)) / 2);
         }
     }
+    key_ ^= zobrist::castling(castling_) ^ zobrist::en_passant(en_passant_);
+    // STUB castling_ = static_cast<std::uint8_t>(castling_ & ~(rights_lost(m.from) | rights_lost(m.to)));
+    // STUB en_passant_ = NoSquare;
+    // STUB if (m.flag == MoveFlag::DoublePush) {
+    // STUB     for (const int df : {-1, 1}) {
+    // STUB         const int nf = file_of(m.to) + df;
+    // STUB         if (on_board(nf, rank_of(m.to)) && at(make_square(nf, rank_of(m.to))) == Piece{PieceType::Pawn, ~us})
+    // STUB             en_passant_ = make_square(file_of(m.to), (rank_of(m.from) + rank_of(m.to)) / 2);
+    // STUB     }
+    // STUB }
+    // END SOLUTION
 
     if (side_ == Color::Black) ++fullmove_number_;
     side_ = ~side_;
+    return undo;
 }
+
+void Position::undo_move(const Move& m, const UndoInfo& undo) {
+    // BEGIN SOLUTION(track2): Take the move back exactly: pieces, king cache, rook, en passant pawn, then the saved state.
+    side_ = ~side_;
+    if (side_ == Color::Black) --fullmove_number_;
+    const Color us = side_;
+    const int rank = rank_of(m.from);
+
+    const Piece moved = m.flag == MoveFlag::Promotion ? Piece{PieceType::Pawn, us} : at(m.to);
+    square(m.from) = moved;
+    square(m.to) = undo.captured;
+    if (moved.type == PieceType::King) kings_[idx(us)] = m.from;
+    switch (m.flag) {
+        case MoveFlag::EnPassant: square(make_square(file_of(m.to), rank)) = Piece{PieceType::Pawn, ~us}; break;
+        case MoveFlag::CastleKing: square(make_square(7, rank)) = std::exchange(square(make_square(5, rank)), NoPiece); break;
+        case MoveFlag::CastleQueen: square(make_square(0, rank)) = std::exchange(square(make_square(3, rank)), NoPiece); break;
+        case MoveFlag::Normal:
+        case MoveFlag::DoublePush:
+        case MoveFlag::Promotion: break;
+    }
+    castling_ = undo.castling;
+    en_passant_ = undo.en_passant;
+    halfmove_clock_ = undo.halfmove_clock;
+    key_ = undo.key;  // restoring is cheaper than undoing the XORs
+    // STUB (void)m; (void)undo;
+    // END SOLUTION
+}
+
+void Position::make_move(const Move& m) { (void)do_move(m); }
 
 Position Position::after(const Move& m) const {
     Position next = *this;
