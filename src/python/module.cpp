@@ -133,12 +133,9 @@ nnue::Backend parse_backend(const std::string& name) {
 PYBIND11_MODULE(chesscpp, m) {
     m.doc() = "ChessCpp: chess rules and the NNUE evaluator, from C++";
 
-    // BEGIN SOLUTION(track10): Exception translation: register FenError (a ValueError), IllegalMoveError (a ValueError) and NetworkFileError (an OSError).
     py::register_exception<FenError>(m, "FenError", PyExc_ValueError);
     py::register_exception<IllegalMoveError>(m, "IllegalMoveError", PyExc_ValueError);
     py::register_exception<NetworkFileError>(m, "NetworkFileError", PyExc_OSError);
-    // STUB (void)m;
-    // END SOLUTION
 
     m.attr("START_FEN") = std::string(StartFen);
     m.attr("INPUTS") = nnue::Inputs;

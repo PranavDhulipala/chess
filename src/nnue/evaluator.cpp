@@ -48,16 +48,12 @@ std::vector<Backend> available_backends() {
 }
 
 const Kernels& kernels_for(Backend b) {
-    // BEGIN SOLUTION(track10): Runtime dispatch: pick the kernel table for the backend (Auto: AVX2 if the CPU has it, else scalar).
     if (b == Backend::Auto) b = backend_available(Backend::Avx2) ? Backend::Avx2 : Backend::Scalar;
     if (!backend_available(b)) throw std::invalid_argument("NNUE backend not available here: " + std::string(to_string(b)));
 #if defined(CHESSCPP_NNUE_HAS_AVX2)
     if (b == Backend::Avx2) return Avx2Kernels;
 #endif
     return ScalarKernels;
-    // STUB if (b == Backend::Avx2) throw std::invalid_argument("AVX2 dispatch not written yet");
-    // STUB return ScalarKernels;
-    // END SOLUTION
 }
 
 Evaluator::Evaluator(std::shared_ptr<const Network> net, Backend backend)

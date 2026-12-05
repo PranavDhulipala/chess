@@ -21,13 +21,9 @@ namespace chess::nnue {
 constexpr int perspective_index(Color c) { return c == Color::White ? 0 : 1; }
 
 constexpr std::uint16_t feature_index(Color perspective, Piece p, Square s) {
-    // BEGIN SOLUTION(track10): The feature index of piece p on square s, seen from `perspective`.
     const int relation = p.color == perspective ? 0 : 1;
     const int square = perspective == Color::White ? s : (s ^ 56);
     return static_cast<std::uint16_t>((relation * 6 + (static_cast<int>(p.type) - 1)) * 64 + square);
-    // STUB (void)perspective; (void)p; (void)s;
-    // STUB return 0;
-    // END SOLUTION
 }
 
 // The active features of a position from one perspective (one per piece).

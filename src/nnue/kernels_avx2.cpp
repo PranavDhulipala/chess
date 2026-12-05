@@ -52,9 +52,9 @@ void update_avx2(const std::int16_t* src, std::int16_t* dst, const std::int16_t*
 }
 
 std::int32_t propagate_avx2(const NetworkView& net, const std::int16_t* stm, const std::int16_t* nstm) {
+    // BEGIN SOLUTION(track10): AVX2 propagate: clipped ReLU (clamp to 0..QA, packus, fix the lane order), then layer 1 with _mm256_maddubs_epi16 + _mm256_madd_epi16.
+    // Clipped ReLU: clamp int16 to 0..QA, pack two registers into 32 x uint8.
     alignas(32) std::uint8_t input[2 * Hidden];
-
-    // BEGIN SOLUTION(track10): Clipped ReLU with AVX2: clamp int16 to 0..QA, pack two registers to 32 x uint8, fix the lane order.
     const __m256i zero = _mm256_setzero_si256();
     const __m256i qa = _mm256_set1_epi16(QA);
     const std::int16_t* sides[2] = {stm, nstm};
@@ -68,10 +68,6 @@ std::int32_t propagate_avx2(const NetworkView& net, const std::int16_t* stm, con
             store(input + side * Hidden + 32 * c, packed);
         }
     }
-    // STUB for (auto& x : input) x = 0;
-    // END SOLUTION
-
-    // BEGIN SOLUTION(track10): Layer 1 dot products with _mm256_maddubs_epi16 (u8 x i8 -> i16 pairs) and _mm256_madd_epi16 (-> i32).
     // maddubs adds two u8*i8 products into a *saturating* int16. With inputs
     // in 0..127 and weights in -128..127 the worst case is 2*127*128 = 32512,
     // so it never saturates and the result is exact.
@@ -89,7 +85,6 @@ std::int32_t propagate_avx2(const NetworkView& net, const std::int16_t* stm, con
         output += h * net.out_weights[j];
     }
     return output;
-    // STUB (void)input;
     // STUB return propagate_scalar(net, stm, nstm);
     // END SOLUTION
 }

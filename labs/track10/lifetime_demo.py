@@ -18,12 +18,12 @@ import textwrap
 SCENARIOS = {
     "bug 1: reference policy, game deleted": """
         g = lab.Game(); pos = g.current_unsafe(); del g; churn()
-        print(pos.fen())
+        print(repr(pos.fen()))
     """,
     "bug 1b: reference policy, vector reallocated": """
         g = lab.Game(); pos = g.current_unsafe()
         for m in ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"]: g.play(m)
-        churn(); print(pos.fen())
+        churn(); print(repr(pos.fen()))
     """,
     "bug 2: NumPy view with a capsule base, game deleted": """
         g = lab.Game(); a = g.planes_unsafe(); del g; churn()
@@ -31,11 +31,11 @@ SCENARIOS = {
     """,
     "fix 1a: copy": """
         g = lab.Game(); pos = g.current(); del g; churn()
-        print(pos.fen())
+        print(repr(pos.fen()))
     """,
     "fix 1b: reference_internal (keep_alive)": """
         g = lab.Game(); pos = g.current_view(); del g; churn()
-        print(pos.fen())
+        print(repr(pos.fen()))
     """,
     "fix 2: the game is the array's base": """
         g = lab.Game(); a = g.planes(); del g; churn()
@@ -47,8 +47,9 @@ PRELUDE = """
 import gc, lifetime_lab as lab
 def churn():
     gc.collect()
-    # Allocate and free lots of same-sized objects so freed memory is reused.
-    return [bytearray(b"\\xAB" * 4096) for _ in range(500)] + [lab.Game() for _ in range(200)]
+    # Allocate lots of blocks about the size of a Game (~3.1 KB), filled with
+    # 0xAB bytes, so the allocator hands out the freed memory again.
+    return [bytearray(b"\\xAB" * n) for n in range(2900, 3300, 8) for _ in range(20)]
 """
 
 
