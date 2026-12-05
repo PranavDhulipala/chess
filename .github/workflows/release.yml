@@ -1,0 +1,228 @@
+# Release (track 11): runs when a version tag is pushed (tools/release.sh
+# makes the commit and the tag; a human pushes them).
+#
+#   1. Linux: hardened, reproducible build of the daemon package; the
+#      hardening check and the reproducibility check (two builds, same bytes);
+#      the tests.
+#   2. Windows: the app and tools as a zip.
+#   3. SBOM (CycloneDX) for both, and a vulnerability scan of the SBOMs and of the
+#      container images (chess_analyzerd, chess_server) (fails on critical findings with a fix).
+#   4. Keyless signing with Sigstore cosign: the workflow's own OIDC identity
+#      signs the artifacts; no private key exists anywhere.
+#   5. A draft GitHub release with everything attached, for a human to publish.
+#
+# NOT YET RUN: this file was written without a GitHub runner. The steps it
+# calls (tools/*.sh, tools/generate-sbom.py, the Dockerfile) were tested
+# locally except Docker and cosign; expect a first-tag shakedown.
+#
+# Third-party actions are pinned by tag here for readability; Dependabot
+# (.github/dependabot.yml) bumps them. For stricter supply-chain hygiene pin
+# them by full commit SHA (`uses: owner/action@<40-hex> # v4`).
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. v0.3.0"
+        required: true
+
+permissions:
+  contents: read          # default for every job; jobs widen it only as needed
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  linux:
+    name: Linux package (hardened, reproducible)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0             # check-reproducible.sh clones the commit
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build g++-14 libgtest-dev libssl-dev \
+              libasio-dev nlohmann-json3-dev libsqlite3-dev stockfish diffoscope
+
+      - name: The tag matches the version in CMakeLists.txt
+        run: |
+          v=$(sed -nE 's/^project\(ChessCpp VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          tag="${TAG#v}"
+          [ "${tag%%-*}" = "$v" ] || { echo "tag $TAG but CMakeLists.txt says $v"; exit 1; }
+
+      - name: Build and test (hardened)
+        env:
+          CHESSCPP_STOCKFISH: /usr/games/stockfish
+        run: |
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          cmake --preset linux-gcc -DCHESSCPP_BUILD_APP=OFF -DCHESSCPP_HARDEN=ON -DCHESSCPP_REPRODUCIBLE=ON
+          cmake --build --preset linux-gcc
+          ctest --preset linux-gcc
+          (cd build/linux-gcc && cpack -G DEB)
+
+      - name: Hardening check
+        run: tools/check-hardening.sh --dir build/linux-gcc/stage
+
+      - name: Reproducibility check (two builds in different directories)
+        run: tools/check-reproducible.sh "$TAG"
+
+      - name: SBOM
+        run: |
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          deb=$(ls build/linux-gcc/*.deb)
+          python3 tools/generate-sbom.py --deb "$deb" --apt g++-14 libstdc++6 libgtest-dev libssl-dev \
+              -o "$deb.cdx.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            build/linux-gcc/*.deb
+            build/linux-gcc/*.deb.cdx.json
+
+  windows:
+    name: Windows zip
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      # vcpkg in manifest mode: vcpkg.json + its builtin-baseline pin every
+      # library version, so this build is repeatable.
+      - name: Build (vcpkg manifest mode, hardened)
+        shell: pwsh
+        run: |
+          cmake --preset vs2022 -DCHESSCPP_HARDEN=ON -DCHESSCPP_REPRODUCIBLE=ON `
+                -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+                -DCHESSCPP_BUILD_APP=OFF
+          cmake --build --preset release
+          ctest --preset release
+          cmake --install build/vs2022 --config Release --prefix dist/chesscpp
+          Compress-Archive -Path dist/chesscpp/* -DestinationPath "chesscpp-$env:TAG-windows-x64.zip"
+
+      - name: SBOM
+        shell: pwsh
+        run: |
+          python tools/generate-sbom.py --vcpkg-root build/vs2022/vcpkg_installed --triplet x64-windows `
+              -o "chesscpp-$env:TAG-windows-x64.zip.cdx.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: chesscpp-*-windows-x64.zip*
+
+  image:
+    name: Container image ${{ matrix.image }} (built, scanned and smoke-tested; not pushed)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [analyzerd, server]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Build
+        run: |
+          docker build -f docker/${{ matrix.image }}.Dockerfile \
+              --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
+              -t chesscpp/${{ matrix.image }}:"$TAG" .
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: chesscpp/${{ matrix.image }}:${{ env.TAG }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Smoke test (analyzerd)
+        if: matrix.image == 'analyzerd'
+        run: |
+          mkdir -m 0777 run
+          docker run -d --name analyzerd -v "$PWD/run:/run/chess" chesscpp/analyzerd:"$TAG"
+          sleep 3
+          docker exec analyzerd /opt/chesscpp/bin/chess_analyze ping
+          docker rm -f analyzerd
+      - name: Smoke test (server)
+        if: matrix.image == 'server'
+        run: |
+          docker run -d --name server -p 127.0.0.1:7878:7878 chesscpp/server:"$TAG"
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:7878/api/live && break; sleep 1; done
+          sleep 35   # one HEALTHCHECK interval
+          test "$(docker inspect -f '{{.State.Health.Status}}' server)" = healthy
+          docker rm -f server
+
+  scan:
+    name: Vulnerability scan of the SBOMs
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Find the SBOMs
+        id: sboms
+        run: |
+          echo "linux=$(ls dist/*.deb.cdx.json)" >> "$GITHUB_OUTPUT"
+          echo "windows=$(ls dist/*-windows-x64.zip.cdx.json)" >> "$GITHUB_OUTPUT"
+      # grype reads CycloneDX and matches purls against vulnerability
+      # databases (NVD, GitHub advisories, Ubuntu security tracker). Fails on
+      # critical findings that have a fixed version available.
+      - uses: anchore/scan-action@v4
+        with:
+          sbom: ${{ steps.sboms.outputs.linux }}
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+      - uses: anchore/scan-action@v4
+        with:
+          sbom: ${{ steps.sboms.outputs.windows }}
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+
+  sign-and-release:
+    name: Sign (cosign, keyless) and draft the release
+    needs: [linux, windows, scan, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write        # create the release
+      id-token: write        # the OIDC token cosign exchanges for a short-lived certificate
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: sigstore/cosign-installer@v3
+      # Keyless signing: cosign gets an OIDC token for this workflow run, Fulcio
+      # issues a 10-minute certificate binding it to
+      #   https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/<tag>
+      # and the signature is logged in the Rekor transparency log. Users verify:
+      #   cosign verify-blob --bundle FILE.sigstore.json \
+      #     --certificate-identity-regexp 'https://github.com/.+/ChessCpp/.github/workflows/release.yml@refs/tags/v.*' \
+      #     --certificate-oidc-issuer https://token.actions.githubusercontent.com FILE
+      - name: Sign every artifact
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          for f in *; do
+            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "ChessCpp ${TAG#v}" --notes "See CHANGELOG.md. Verify downloads with cosign (instructions in the workflow)."

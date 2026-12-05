@@ -60,6 +60,10 @@ std::optional<InfoLine> parse_info(std::string_view line) {
         }
     }
     if (!has_score) return std::nullopt;
+    // Track 11: the engine is untrusted input too. multipv indexes a map in
+    // UciEngine (one entry per value), so bound it; and cap the pv length.
+    if (info.multipv < 1 || info.multipv > MaxMultiPv || info.depth < 0) return std::nullopt;
+    if (info.pv.size() > MaxPvLength) info.pv.resize(MaxPvLength);
     return info;
     // STUB (void)line;
     // STUB return std::nullopt;

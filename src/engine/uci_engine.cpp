@@ -40,7 +40,15 @@ UciEngine::~UciEngine() {
 
 std::expected<void, std::string> UciEngine::launch() {
     // BEGIN SOLUTION(track4): Spawn the engine, start a reader thread that pushes every line into the session's queue, then do the "uci"/"uciok" handshake.
-    auto process = ChildProcess::spawn(options_.exe);
+    std::optional<security::Sandbox> sandbox;  // track 11; must outlive spawn() (the child copies it)
+    SpawnOptions spawn_options;
+    if (options_.sandbox) {
+        auto prepared = security::Sandbox::prepare(*options_.sandbox);
+        if (!prepared) return std::unexpected("sandbox: " + prepared.error());
+        sandbox.emplace(std::move(*prepared));
+        spawn_options = {&security::Sandbox::apply_in_child, &*sandbox};
+    }
+    auto process = ChildProcess::spawn(options_.exe, {}, spawn_options);
     if (!process) return std::unexpected(process.error());
 
     auto session = std::make_unique<Session>(std::move(*process));

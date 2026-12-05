@@ -40,7 +40,7 @@ add_library(chess_net
 )
 target_link_libraries(chess_net
     PUBLIC chess_core chess_storage chess_asio_engine
-    PRIVATE OpenSSL::SSL OpenSSL::Crypto nlohmann_json::nlohmann_json)
+    PRIVATE chess_tls OpenSSL::SSL OpenSSL::Crypto nlohmann_json::nlohmann_json)  # chess_tls: track 11
 if(MSVC)
     # Asio's coroutine-heavy translation units exceed the default object size.
     target_compile_options(chess_net PRIVATE /bigobj)

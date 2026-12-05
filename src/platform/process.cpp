@@ -20,7 +20,9 @@
 
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <mutex>
 #include <thread>
 
@@ -32,13 +34,38 @@ namespace chess {
 namespace {
 
 // Splits one line off the front of `buffer`, if it holds a whole line.
-std::optional<std::string> take_line(std::string& buffer) {
-    const auto nl = buffer.find('\n');
-    if (nl == std::string::npos) return std::nullopt;
-    std::string line = buffer.substr(0, nl);
-    buffer.erase(0, nl + 1);
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    return line;
+// `discarding` is true while we skip the rest of a line that was too long.
+std::optional<std::string> take_line(std::string& buffer, bool& discarding) {
+    constexpr std::size_t max = ChildProcess::MaxLineLength;
+    // BEGIN SOLUTION(track11): Never hold more than MaxLineLength of one line: cut an over-long line there and drop the rest of it, up to and including its '\n' (so its tail can't pose as a new line).
+    for (;;) {
+        const auto nl = buffer.find('\n');
+        if (nl == std::string::npos) {
+            if (discarding) {
+                buffer.clear();  // still inside the over-long line
+            } else if (buffer.size() > max) {
+                discarding = true;
+                std::string line = buffer.substr(0, max);
+                buffer.clear();
+                return line;
+            }
+            return std::nullopt;
+        }
+        std::string line = buffer.substr(0, nl);
+        buffer.erase(0, nl + 1);
+        if (std::exchange(discarding, false)) continue;  // that was the tail of a cut line
+        if (line.size() > max) line.resize(max);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        return line;
+    }
+    // STUB (void)max; (void)discarding;
+    // STUB const auto nl = buffer.find('\n');
+    // STUB if (nl == std::string::npos) return std::nullopt;
+    // STUB std::string line = buffer.substr(0, nl);
+    // STUB buffer.erase(0, nl + 1);
+    // STUB if (!line.empty() && line.back() == '\r') line.pop_back();
+    // STUB return line;
+    // END SOLUTION
 }
 
 }  // namespace
@@ -107,6 +134,7 @@ struct ChildProcess::Impl {
     HANDLE stdin_write = nullptr;
     HANDLE stdout_read = nullptr;
     std::string buffer;
+    bool discarding = false;  // skipping the rest of an over-long line
 
     ~Impl() {
         close_handle(stdin_write);  // many programs exit on their own when stdin closes
@@ -120,7 +148,9 @@ struct ChildProcess::Impl {
 };
 
 std::expected<ChildProcess, std::string> ChildProcess::spawn(const std::filesystem::path& exe,
-                                                             const std::vector<std::string>& args) {
+                                                             const std::vector<std::string>& args,
+                                                             const SpawnOptions& options) {
+    if (options.before_exec) return std::unexpected("cannot start " + exe.string() + ": before_exec hooks are POSIX only");
     // BEGIN SOLUTION(track4): Create two pipes, start the child with them as its stdin/stdout, and keep only our ends.
     SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};  // TRUE: handles may be inherited
     HANDLE out_read = nullptr, out_write = nullptr, in_read = nullptr, in_write = nullptr;
@@ -198,11 +228,11 @@ bool ChildProcess::write_line(std::string_view line) {
 
 std::optional<std::string> ChildProcess::read_line() {
     for (;;) {
-        if (auto line = take_line(impl_->buffer)) return line;
+        if (auto line = take_line(impl_->buffer, impl_->discarding)) return line;
         char chunk[4096];
         DWORD n = 0;
         if (!ReadFile(impl_->stdout_read, chunk, sizeof(chunk), &n, nullptr) || n == 0) {
-            if (impl_->buffer.empty()) return std::nullopt;   // end of file
+            if (impl_->buffer.empty() || impl_->discarding) return std::nullopt;  // end of file
             return std::exchange(impl_->buffer, std::string{});  // last line had no '\n'
         }
         impl_->buffer.append(chunk, n);
@@ -230,6 +260,7 @@ struct ChildProcess::Impl {
     int stdin_fd = -1;
     int stdout_fd = -1;
     std::string buffer;
+    bool discarding = false;  // skipping the rest of an over-long line
 
     // kill() can race with wait_for(): once a child is reaped its pid may be
     // reused by an unrelated process, so never signal a reaped pid.
@@ -260,8 +291,109 @@ struct ChildProcess::Impl {
     }
 };
 
+namespace {
+
+// PATH lookup, done in the parent: execvp in the child may allocate.
+std::string resolve_executable(const std::filesystem::path& exe) {
+    const std::string s = exe.string();
+    if (s.find('/') != std::string::npos) return s;
+    const char* path = std::getenv("PATH");
+    std::string_view dirs = path ? path : "/usr/local/bin:/usr/bin:/bin";
+    while (!dirs.empty()) {
+        const auto colon = dirs.find(':');
+        const std::string dir(dirs.substr(0, colon));
+        dirs = colon == std::string_view::npos ? std::string_view{} : dirs.substr(colon + 1);
+        const std::string candidate = (dir.empty() ? std::string(".") : dir) + "/" + s;
+        if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+    }
+    return s;
+}
+
+// fork + exec, with a hook in between (posix_spawn has no place for one).
+std::expected<std::pair<pid_t, std::pair<int, int>>, std::string> fork_exec(const std::filesystem::path& exe,
+                                                                            const std::vector<std::string>& args,
+                                                                            const SpawnOptions& options) {
+    // Everything that allocates happens here, before fork().
+    const std::string path = resolve_executable(exe);
+    std::vector<std::string> storage{exe.string()};
+    storage.insert(storage.end(), args.begin(), args.end());
+    std::vector<char*> argv;
+    for (auto& s : storage) argv.push_back(s.data());
+    argv.push_back(nullptr);
+
+    // BEGIN SOLUTION(track11): Pipes for stdin/stdout plus a close-on-exec "status" pipe; fork; in the child: dup2 the pipes, reset the signal mask and SIGPIPE, run before_exec, execve, and on any failure write errno to the status pipe and _exit. In the parent: read the status pipe (EOF = exec succeeded).
+    int in[2] = {-1, -1}, out[2] = {-1, -1}, status[2] = {-1, -1};
+    if (pipe2(in, O_CLOEXEC) != 0 || pipe2(out, O_CLOEXEC) != 0 || pipe2(status, O_CLOEXEC) != 0) {
+        const int e = errno;
+        for (int fd : {in[0], in[1], out[0], out[1], status[0], status[1]}) {
+            if (fd >= 0) close(fd);
+        }
+        return std::unexpected(std::string("pipe: ") + std::strerror(e));
+    }
+
+    const pid_t pid = fork();
+    if (pid < 0) {
+        const int e = errno;
+        for (int fd : {in[0], in[1], out[0], out[1], status[0], status[1]}) close(fd);
+        return std::unexpected(std::string("fork: ") + std::strerror(e));
+    }
+    if (pid == 0) {
+        // The child of a multi-threaded parent: async-signal-safe calls only.
+        auto fail = [&](int e) {
+            [[maybe_unused]] const auto ignored = ::write(status[1], &e, sizeof(e));
+            _exit(127);
+        };
+        if (dup2(in[0], STDIN_FILENO) < 0 || dup2(out[1], STDOUT_FILENO) < 0 || dup2(out[1], STDERR_FILENO) < 0) fail(errno);
+        // Signal masks and ignored signals survive exec: undo what the parent
+        // set up for itself (the daemon blocks SIGTERM for its signalfd; we
+        // ignore SIGPIPE).
+        sigset_t none;
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, nullptr);
+        struct sigaction dfl{};
+        dfl.sa_handler = SIG_DFL;
+        sigaction(SIGPIPE, &dfl, nullptr);
+        if (const int e = options.before_exec(options.context); e != 0) fail(e);
+        execve(path.c_str(), argv.data(), environ);
+        fail(errno);
+    }
+    close(in[0]);
+    close(out[1]);
+    close(status[1]);
+    int child_errno = 0;
+    ssize_t n;
+    do {
+        n = ::read(status[0], &child_errno, sizeof(child_errno));
+    } while (n < 0 && errno == EINTR);
+    close(status[0]);
+    if (n == static_cast<ssize_t>(sizeof(child_errno))) {  // the exec never happened
+        close(in[1]);
+        close(out[0]);
+        waitpid(pid, nullptr, 0);
+        return std::unexpected(std::strerror(child_errno));
+    }
+    return std::pair{pid, std::pair{in[1], out[0]}};
+    // STUB (void)options; (void)path;
+    // STUB return std::unexpected("fork_exec is not implemented yet");
+    // END SOLUTION
+}
+
+}  // namespace
+
 std::expected<ChildProcess, std::string> ChildProcess::spawn(const std::filesystem::path& exe,
-                                                             const std::vector<std::string>& args) {
+                                                             const std::vector<std::string>& args,
+                                                             const SpawnOptions& options) {
+    if (options.before_exec) {
+        static std::once_flag sigpipe_once;
+        std::call_once(sigpipe_once, [] { std::signal(SIGPIPE, SIG_IGN); });
+        auto started = fork_exec(exe, args, options);
+        if (!started) return std::unexpected("cannot start " + exe.string() + ": " + started.error());
+        auto impl = std::make_unique<Impl>();
+        impl->pid = started->first;
+        impl->stdin_fd = started->second.first;
+        impl->stdout_fd = started->second.second;
+        return ChildProcess(std::move(impl));
+    }
     // BEGIN SOLUTION(track4): Create two pipes, posix_spawnp the child with them as its stdin/stdout, and keep only our ends.
     // Writing to a pipe whose reader died raises SIGPIPE, which kills us by
     // default. Ignore it once, process-wide; write() then fails with EPIPE.
@@ -330,12 +462,12 @@ bool ChildProcess::write_line(std::string_view line) {
 
 std::optional<std::string> ChildProcess::read_line() {
     for (;;) {
-        if (auto line = take_line(impl_->buffer)) return line;
+        if (auto line = take_line(impl_->buffer, impl_->discarding)) return line;
         char chunk[4096];
         const ssize_t n = ::read(impl_->stdout_fd, chunk, sizeof(chunk));
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
-            if (impl_->buffer.empty()) return std::nullopt;
+            if (impl_->buffer.empty() || impl_->discarding) return std::nullopt;
             return std::exchange(impl_->buffer, std::string{});
         }
         impl_->buffer.append(chunk, static_cast<std::size_t>(n));

@@ -6,6 +6,7 @@
 //   bestmove e2e4 ponder e7e5
 //   bestmove (none)                      <- no legal moves (mate or stalemate)
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -35,7 +36,14 @@ struct InfoLine {
     std::vector<std::string> pv;   // the principal variation, in UCI notation
 };
 
-// Returns std::nullopt for info lines without a score (e.g. "info currmove e2e4").
+// Limits on what we accept from an engine (track 11: engine output is
+// untrusted input). Lines over the limits are rejected or cut.
+inline constexpr int MaxMultiPv = 256;
+inline constexpr std::size_t MaxPvLength = 256;
+
+// Returns std::nullopt for info lines without a score (e.g. "info currmove e2e4"),
+// and for lines outside the limits above (multipv not in 1..MaxMultiPv, negative
+// depth). A pv longer than MaxPvLength is cut to it.
 std::optional<InfoLine> parse_info(std::string_view line);
 
 struct BestMove {

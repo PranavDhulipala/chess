@@ -5,3 +5,8 @@ out/
 aqtinstall.log
 CMakeUserPresets.json
 .claude/worktrees/
+
+# Track 11: never commit secrets (TLS keys for compose.yaml live here) or crash dumps
+secrets/
+*.key
+*.dmp

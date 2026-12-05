@@ -1,5 +1,5 @@
 ﻿cmake_minimum_required(VERSION 3.24)
-project(ChessCpp VERSION 0.2 LANGUAGES CXX)
+project(ChessCpp VERSION 0.2.0 LANGUAGES CXX)
 
 # Modern C++: C++23, no compiler-specific extensions.
 set(CMAKE_CXX_STANDARD 23)
@@ -12,7 +12,8 @@ set(CHESSCPP_STOCKFISH "" CACHE FILEPATH
 option(CHESSCPP_SHARED "Build chess_core as a shared library (DLL / .so) instead of a static one" OFF)
 option(CHESSCPP_BUILD_LABS "Build the standalone labs in labs/ (track 3: ODR and ABI demos)" OFF)
 
-# Track 3: sanitizers, coverage, clang-tidy. Before any target is created.
+# Track 3: sanitizers, coverage, clang-tidy, fuzzing; track 11: hardening and
+# reproducible builds. Before any target is created.
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(ChessBuildOptions)
 include(GNUInstallDirs)
@@ -95,7 +96,9 @@ add_library(chess_engine
     src/engine/uci.cpp
     src/engine/uci_engine.cpp
 )
-target_link_libraries(chess_engine PUBLIC chess_core Threads::Threads)
+# chess_security (track 11, src/security) is a leaf like chess_core: input
+# limits for engine output and the optional sandbox for the engine process.
+target_link_libraries(chess_engine PUBLIC chess_core chess_security Threads::Threads)
 
 # chess_app: application logic without any UI (coach, game and lesson
 # controllers, clocks, undo/redo, settings). No Qt: tested with fake engines.
@@ -256,6 +259,18 @@ add_dependencies(search_tests chesscpp_engine)
 add_subdirectory(src/nnue)
 add_subdirectory(src/python)
 
+# Track 11: security (chess_security, chess_tls, security_tests). Its fuzz
+# targets and the fuzzing lab are in fuzz/ (added below with track 3's).
+add_subdirectory(src/security)
+if(CHESSCPP_HAS_NET)
+    # The limits and TLS settings track 11 added to chess_server's stack.
+    target_sources(security_tests PRIVATE tests/net_limits_tests.cpp)
+    target_link_libraries(security_tests PRIVATE chess_net OpenSSL::SSL)
+    if(MSVC)
+        target_compile_options(security_tests PRIVATE /bigobj)
+    endif()
+endif()
+
 # Microbenchmarks (Google Benchmark, optional: skipped if it isn't installed).
 add_subdirectory(benchmarks)
 
@@ -323,6 +338,7 @@ if(CHESSCPP_BUILD_APP)
                         "Set CMAKE_PREFIX_PATH to your Qt install, or -DCHESSCPP_BUILD_APP=OFF.")
     else()
         add_subdirectory(src/ui)
+        target_link_libraries(chesscpp PRIVATE chess_version)  # track 11: version in crash reports
     endif()
 endif()
 
@@ -333,4 +349,9 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_subdirectory(src/daemon)
     include(cmake/packaging.cmake)
+    # Track 11: the daemon protocol fuzz target and its input-limit tests.
+    chess_fuzz_target(fuzz_daemon_protocol fuzz/fuzz_daemon_protocol.cpp fuzz/corpus/daemon_protocol chess_daemon)
+    target_sources(security_tests PRIVATE tests/daemon_limits_tests.cpp)
+    target_link_libraries(security_tests PRIVATE chess_daemon)
+    target_link_libraries(chess_analyzerd PRIVATE chess_version)  # the version goes into crash reports
 endif()
