@@ -10,8 +10,6 @@ namespace chess::search {
 
 namespace {
 
-constexpr std::size_t idx(Color c) { return static_cast<std::size_t>(c); }
-
 // Rough values for pieces in hand (crazyhouse): a dropped piece can go
 // anywhere, so a knight in hand is worth a little more than one on the board.
 constexpr std::array<int, 7> HandValue{0, 110, 340, 340, 500, 950, 0};
