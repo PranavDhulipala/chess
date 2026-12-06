@@ -15,7 +15,7 @@
 # Dependabot (.github/dependabot.yml) then proposes digest updates weekly.
 
 # ---- build -------------------------------------------------------------------
-FROM ubuntu:24.04 AS build
+FROM ubuntu:26.04 AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         g++-14 cmake ninja-build git ca-certificates libgtest-dev \
@@ -33,7 +33,7 @@ RUN cmake -S . -B /build -G Ninja \
  && rm -rf /opt/chesscpp/lib/systemd /opt/chesscpp/include /opt/chesscpp/lib/cmake
 
 # ---- runtime -----------------------------------------------------------------
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:26.04 AS runtime
 # stockfish: the engine the daemon drives. tini: a PID 1 that reaps zombies
 # and forwards SIGTERM, so the daemon's graceful drain runs on `docker stop`.
 RUN apt-get update \

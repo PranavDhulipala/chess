@@ -12,7 +12,7 @@
 # Dependabot (.github/dependabot.yml) then proposes digest updates weekly.
 
 # ---- build -------------------------------------------------------------------
-FROM ubuntu:24.04 AS build
+FROM ubuntu:26.04 AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         g++-14 cmake ninja-build git ca-certificates libgtest-dev \
@@ -30,7 +30,7 @@ RUN cmake -S . -B /build -G Ninja \
  && install -D -s /build/src/net/chess_client /opt/chesscpp/bin/chess_client
 
 # ---- runtime -----------------------------------------------------------------
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:26.04 AS runtime
 # Only the shared libraries the server links: OpenSSL and SQLite (libstdc++
 # and libc are in the base image). tini: PID 1 that forwards SIGTERM, so the
 # server's clean shutdown (stop accepting, close sessions) runs on `docker stop`.
