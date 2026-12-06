@@ -12,3 +12,4 @@ secrets/
 *.dmp
 .venv/
 __pycache__/
+data/selfplay/
