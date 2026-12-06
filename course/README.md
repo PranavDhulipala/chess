@@ -51,11 +51,11 @@ order, but the roadmap order builds up best.
 | 7. Architecture: Qt app (GameController, state machine, clocks, undo/redo) | [track07.md](track07.md) | ✅ |
 | 8. Networking: online play server (TCP framing, TLS, REST, WebSocket, UDP discovery, gRPC) | [track08.md](track08.md) | ✅ |
 | 9. Your own engine: alpha-beta, TT, Lazy SMP, UCI, SPRT matches | [track09.md](track09.md) | ✅ |
-| 10. SIMD, GPU and Python: NNUE evaluator, AVX2, batching (CUDA optional), pybind11 | [track10.md](track10.md) | ✅ (CUDA path untested without a GPU) |
+| 10. SIMD, GPU and Python: NNUE evaluator, AVX2, batching (CUDA optional), pybind11 | [track10.md](track10.md) | ✅ |
 | 11. Security and release engineering (sandbox, fuzzing: Linux) | [track11.md](track11.md) | ✅ |
 | 12. Persistence, API design and production operations | [track12.md](track12.md) | ✅ |
 | 13. Game modes, variants and practice | [track13.md](track13.md) | ✅ |
-| 10D. Self-play retraining of the NNUE network | (planned) | ⏳ needs the Ubuntu GPU machine for training at scale |
+| 10D. Self-play retraining of the NNUE network | [track10d.md](track10d.md) | 🚧 the loop runs; no generation has beaten PeSTO yet |
 | 14. Deep RL: AlphaZero-style engine (MCTS, PyTorch, ONNX Runtime) | (planned) | ⏳ needs an NVIDIA GPU |
 
 The rest follow [ROADMAP.md](../ROADMAP.md) and are added track by track.

@@ -167,10 +167,26 @@ Prometheus is on http://localhost:9090 and Grafana on http://localhost:3000.
 `deploy/rollback.sh` shows a readiness-gated deploy with automatic rollback;
 see `deploy/README.md`.
 
-## 7. Not verified yet: please check these first
+## 7. First checked on native Ubuntu 24.04 (December 2026)
 
-These parts were written and reviewed, but the reference machines could not
-run them. Check them first on a machine that can:
+All seven checks below passed on a native Ubuntu 24.04 machine with an RTX
+3070 (driver 535, Ubuntu's `nvidia-cuda-toolkit` 12.0), after small fixes.
+What to know when you repeat them:
+
+- **ROS on the machine:** a sourced ROS sets `PYTHONPATH`, and its pytest
+  plugins load into a venv's pytest. Run the venv's pytest with
+  `env -u PYTHONPATH pytest python/tests`.
+- **The analyzerd socket directory:** without `sudo chown 10001 run`,
+  `chmod 1777 run` lets the container create the socket (host clients then
+  can't connect; use `docker compose exec analyzerd chess_analyze ping`).
+- **Ports already taken** (another Prometheus or Grafana):
+  `PROMETHEUS_PORT=9190 GRAFANA_PORT=3300 docker compose -f deploy/compose.yaml up -d --build`;
+  for PostgreSQL publish another host port (`-p 127.0.0.1:5433:5432`) and put it in `CHESSCPP_PG_URL`.
+- **`chess_load` against the stack:** add `--think-ms 50`, or the server's
+  per-connection rate limit (50/s) rejects most moves.
+- **perf:** `sudo sysctl kernel.perf_event_paranoid=1` first (Ubuntu's default is 4).
+
+The checks:
 
 1. **CUDA**: with `nvcc` and an NVIDIA GPU, run
    `cmake --preset linux-gcc-cuda && cmake --build --preset linux-gcc-cuda -j`,
@@ -199,8 +215,9 @@ run them. Check them first on a machine that can:
 
 ## 8. Next work on this machine: 10D and track 14
 
-Both are planned in [ROADMAP.md](../ROADMAP.md) and not started; they were
-left for this machine because training needs the GPU.
+10D has started: see [course/track10d.md](../course/track10d.md) and
+[docs/labs/track10d.md](labs/track10d.md). Track 14 is planned in
+[ROADMAP.md](../ROADMAP.md) and not started.
 
 1. Once section 7 passes (CUDA above all), install PyTorch with CUDA in a venv
    (`pip install torch` from the PyTorch site's CUDA selector) and check
