@@ -1,0 +1,2 @@
+gen	date	commit	games	nodes	positions	data	seed	epochs	lam	val_loss	champion	movetime	W	D	L	elo	llr	decision
+1	2026-12-06	7acd030	20000	5000	1577211	gen1.bin	1	40	0.7	0.006957	PeSTO	40	0	3	15	-416.6	-3.16	H0
