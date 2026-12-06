@@ -185,7 +185,7 @@ include(GoogleTest)
 # DLLs, gmock.dll carries its own copy of gtest, and tests registered in one
 # copy are invisible to the main() of the other. See docs/labs/track03.md.)
 function(chess_test name track)
-    cmake_parse_arguments(PARSE_ARGV 2 arg "GMOCK" "TIMEOUT" "")
+    cmake_parse_arguments(PARSE_ARGV 2 arg "GMOCK" "TIMEOUT;RESOURCE_LOCK" "")
     if(NOT arg_TIMEOUT)
         set(arg_TIMEOUT 60)
     endif()
@@ -200,8 +200,12 @@ function(chess_test name track)
     if(CHESSCPP_STOCKFISH)
         set(_env "CHESSCPP_STOCKFISH=${CHESSCPP_STOCKFISH}")
     endif()
+    set(_lock "")
+    if(arg_RESOURCE_LOCK)  # tests sharing one external resource (a database) run one at a time
+        set(_lock RESOURCE_LOCK ${arg_RESOURCE_LOCK})
+    endif()
     gtest_discover_tests(${name}
-        PROPERTIES LABELS ${track} ENVIRONMENT "${_env}" TIMEOUT ${arg_TIMEOUT}
+        PROPERTIES LABELS ${track} ENVIRONMENT "${_env}" TIMEOUT ${arg_TIMEOUT} ${_lock}
         DISCOVERY_TIMEOUT 60)
 endfunction()
 chess_test(chess_tests track0 tests/core_tests.cpp)

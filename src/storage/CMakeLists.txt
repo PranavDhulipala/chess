@@ -142,7 +142,8 @@ target_link_libraries(chess_db PRIVATE chess_storage)
 
 # Tests (the chess_test() helper is defined in the top-level CMakeLists.txt).
 if(COMMAND chess_test)
-    chess_test(storage_tests track12 "${PROJECT_SOURCE_DIR}/tests/storage_tests.cpp")
-    # The PostgreSQL tests read CHESSCPP_PG_URL from the environment ctest runs in.
+    # The PostgreSQL tests read CHESSCPP_PG_URL from the environment ctest runs in,
+    # and share that one database: the lock keeps ctest -j from interleaving them.
+    chess_test(storage_tests track12 "${PROJECT_SOURCE_DIR}/tests/storage_tests.cpp" RESOURCE_LOCK chess_db)
     target_link_libraries(storage_tests PRIVATE chess_storage)
 endif()
