@@ -2,10 +2,16 @@
 import numpy as np
 import pytest
 
-torch = pytest.importorskip("torch")
-
 import chesscpp
-import nnue_selfplay_train as st
+
+# A skip marker, not pytest.importorskip: a module-level skip stopped collection
+# of the other test files under ROS's pytest plugins (Ubuntu with ROS sourced).
+try:
+    import torch
+    import nnue_selfplay_train as st
+except ImportError:
+    torch = None
+pytestmark = pytest.mark.skipif(torch is None, reason="needs PyTorch")
 
 
 def records_from(fens, scores, results):
