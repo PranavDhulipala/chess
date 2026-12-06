@@ -162,7 +162,7 @@ PYBIND11_MODULE(chesscpp, m) {
         .def(py::init([] { return Position::start(); }), "The start position.")
         .def(py::init(&position_from_fen), py::arg("fen"), "From FEN; raises FenError.")
         .def_static("from_fen", &position_from_fen, py::arg("fen"))
-        .def("fen", &Position::fen)
+        .def("fen", [](const Position& p) { return p.fen(); })
         .def("legal_moves", &legal_uci_moves, "Legal moves in UCI notation (e2e4, e7e8q).")
         .def("make_move", &make_uci_move, py::arg("uci"), "Plays a UCI move; raises IllegalMoveError.")
         .def("after", [](const Position& p, const std::string& uci) {

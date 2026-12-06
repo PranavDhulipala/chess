@@ -81,7 +81,7 @@ PYBIND11_MODULE(lifetime_lab, m) {
 
     // module_local: this module's Position is separate from chesscpp.Position.
     py::class_<Position>(m, "Position", py::module_local())
-        .def("fen", &Position::fen);
+        .def("fen", [](const Position& p) { return p.fen(); });
 
     py::class_<Game>(m, "Game")
         .def(py::init<>())

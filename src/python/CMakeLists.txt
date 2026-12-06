@@ -27,6 +27,9 @@ if(NOT pybind11_FOUND)
 endif()
 message(STATUS "Python bindings: pybind11 ${pybind11_VERSION}, Python ${Python_VERSION} (${Python_EXECUTABLE})")
 
+# The modules are shared objects: the static libraries they link need -fPIC on Linux.
+set_target_properties(chess_core chess_nnue PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # All modules land in one directory, so PYTHONPATH needs one entry.
 set(_module_dir "${PROJECT_BINARY_DIR}/python")
 if(CMAKE_CONFIGURATION_TYPES)
