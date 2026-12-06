@@ -10,3 +10,5 @@ CMakeUserPresets.json
 secrets/
 *.key
 *.dmp
+.venv/
+__pycache__/

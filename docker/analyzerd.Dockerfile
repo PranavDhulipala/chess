@@ -18,7 +18,7 @@
 FROM ubuntu:24.04 AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-        g++-14 cmake ninja-build git ca-certificates libgtest-dev \
+        g++-14 cmake ninja-build git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
@@ -26,7 +26,7 @@ COPY . .
 # and reproducible (paths mapped; pass the commit time as SOURCE_DATE_EPOCH).
 ARG SOURCE_DATE_EPOCH=0
 RUN cmake -S . -B /build -G Ninja \
-        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14 \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
         -DCHESSCPP_BUILD_APP=OFF -DCHESSCPP_HARDEN=ON -DCHESSCPP_REPRODUCIBLE=ON \
  && cmake --build /build \
  && cmake --install /build --prefix /opt/chesscpp --strip \

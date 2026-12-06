@@ -16,3 +16,4 @@ crash-*.txt
 *.pem
 *.key
 secrets/
+.venv/
