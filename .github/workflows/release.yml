@@ -44,7 +44,7 @@ jobs:
     name: Linux package (hardened, reproducible)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0             # check-reproducible.sh clones the commit
@@ -84,7 +84,7 @@ jobs:
           python3 tools/generate-sbom.py --deb "$deb" --apt g++-14 libstdc++6 libgtest-dev libssl-dev \
               -o "$deb.cdx.json"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: |
@@ -95,7 +95,7 @@ jobs:
     name: Windows zip
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
 
@@ -118,7 +118,7 @@ jobs:
           python tools/generate-sbom.py --vcpkg-root build/vs2022/vcpkg_installed --triplet x64-windows `
               -o "chesscpp-$env:TAG-windows-x64.zip.cdx.json"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: chesscpp-*-windows-x64.zip*
@@ -131,7 +131,7 @@ jobs:
       matrix:
         image: [analyzerd, server]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - name: Build
@@ -140,7 +140,7 @@ jobs:
               --build-arg SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
               -t chesscpp/${{ matrix.image }}:"$TAG" .
       - name: Scan the image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: chesscpp/${{ matrix.image }}:${{ env.TAG }}
           severity: CRITICAL,HIGH
@@ -168,7 +168,7 @@ jobs:
     needs: [linux, windows]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -180,13 +180,13 @@ jobs:
       # grype reads CycloneDX and matches purls against vulnerability
       # databases (NVD, GitHub advisories, Ubuntu security tracker). Fails on
       # critical findings that have a fixed version available.
-      - uses: anchore/scan-action@v4
+      - uses: anchore/scan-action@v7
         with:
           sbom: ${{ steps.sboms.outputs.linux }}
           fail-build: true
           severity-cutoff: critical
           only-fixed: true
-      - uses: anchore/scan-action@v4
+      - uses: anchore/scan-action@v7
         with:
           sbom: ${{ steps.sboms.outputs.windows }}
           fail-build: true
@@ -201,7 +201,7 @@ jobs:
       contents: write        # create the release
       id-token: write        # the OIDC token cosign exchanges for a short-lived certificate
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
