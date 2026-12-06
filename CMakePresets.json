@@ -70,7 +70,7 @@
       "displayName": "Linux: Clang 19, Ninja, Release (Clang 18 cannot use libstdc++ 14's std::expected)",
       "inherits": "linux-base",
       "binaryDir": "${sourceDir}/build/linux-clang",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_CXX_COMPILER": "clang++-19" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_C_COMPILER": "clang-19", "CMAKE_CXX_COMPILER": "clang++-19" }
     },
     {
       "name": "linux-clang-fuzz",
@@ -81,7 +81,8 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CHESSCPP_FUZZ": "ON",
         "CHESSCPP_SANITIZERS": "address;undefined",
-        "CHESSCPP_BUILD_APP": "OFF"
+        "CHESSCPP_BUILD_APP": "OFF",
+        "CHESSCPP_CUDA": "OFF"
       }
     },
     {
