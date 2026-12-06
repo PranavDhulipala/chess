@@ -16,7 +16,7 @@ FROM ubuntu:24.04 AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         g++-14 cmake ninja-build git ca-certificates \
-        libasio-dev libssl-dev nlohmann-json3-dev libsqlite3-dev \
+        libasio-dev libssl-dev nlohmann-json3-dev libsqlite3-dev libpqxx-dev \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
@@ -31,11 +31,11 @@ RUN cmake -S . -B /build -G Ninja \
 
 # ---- runtime -----------------------------------------------------------------
 FROM ubuntu:24.04 AS runtime
-# Only the shared libraries the server links: OpenSSL and SQLite (libstdc++
+# Only the shared libraries the server links: OpenSSL, SQLite and libpqxx (libstdc++
 # and libc are in the base image). tini: PID 1 that forwards SIGTERM, so the
 # server's clean shutdown (stop accepting, close sessions) runs on `docker stop`.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libssl3t64 libsqlite3-0 tini \
+ && apt-get install -y --no-install-recommends libssl3t64 libsqlite3-0 libpqxx-7.8t64 tini \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 chess \
  && useradd --system --uid 10001 --gid chess --no-create-home --shell /usr/sbin/nologin chess \
