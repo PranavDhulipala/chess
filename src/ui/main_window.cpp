@@ -507,6 +507,18 @@ QWidget* MainWindow::buildPlayTab() {
     connect(nav_last_, &QPushButton::clicked, this, [this] { goTo(static_cast<int>(game_->game().positions().size()) - 1); });
     layout->addLayout(nav);
 
+    // Take over: continue from the position on the board (live, or one you stepped back to), as either side.
+    auto* takeOver = new QHBoxLayout;
+    play_as_ = new QComboBox;
+    play_as_->addItems({tr("I play White"), tr("I play Black")});
+    play_here_ = new QPushButton(tr("Play from here"));
+    play_here_->setToolTip(tr("Continue this game from the position shown, as the side you pick. "
+                              "The moves before it stay, so you can still take back and review them."));
+    takeOver->addWidget(play_as_);
+    takeOver->addWidget(play_here_, 1);
+    layout->addLayout(takeOver);
+    connect(play_here_, &QPushButton::clicked, this, &MainWindow::playFromHere);
+
     rank_button_ = new QPushButton(tr("Rank all moves (best to worst)"));
     connect(rank_button_, &QPushButton::clicked, this, &MainWindow::rankMoves);
     layout->addWidget(rank_button_);
@@ -801,7 +813,19 @@ void MainWindow::saveOptions() {
     if (!scripted_) options_.save(store_);
 }
 
-void MainWindow::beginGame(const Position& start, Color me) {
+void MainWindow::playFromHere() {
+    const Game& current = game_->game();
+    Game history(current.start_position());
+    for (int i = 0; i < shownIndex(); ++i) history.play(current.moves()[static_cast<std::size_t>(i)]);
+    const Color me = play_as_->currentIndex() == 0 ? Color::White : Color::Black;
+    game_summary_->setText(tr("<b>Taken over at move %1: you play %2 against the %3 (level %4).</b>")
+                               .arg(history.position().fullmove_number())
+                               .arg(colorName(me), qs(engine_name(engine_kind_)))
+                               .arg(options_.level));
+    beginGame(history.start_position(), me, &history);
+}
+
+void MainWindow::beginGame(const Position& start, Color me, const Game* history) {
     if (!leaveOnlineGame()) return;
     online_game_ = false;
     applySettings();
@@ -824,7 +848,9 @@ void MainWindow::beginGame(const Position& start, Color me) {
     move_model_->setStart(start.fullmove_number(), start.side_to_move() == Color::Black);
     setCoach(tr("<span style='color:gray'>Make a move and the coach will grade it.</span>"));
     if (tabs_->currentIndex() != 0) tabs_->setCurrentIndex(0);
-    game_->new_game(start, me);
+    play_as_->setCurrentIndex(me == Color::White ? 0 : 1);
+    if (history) game_->resume_game(*history, me);
+    else game_->new_game(start, me);
 }
 
 void MainWindow::onBoardMove(Move m) {
@@ -1338,6 +1364,8 @@ void MainWindow::refreshControls() {
     draw_->setEnabled(play && local && game_->my_turn());
     resign_->setEnabled(play && live);
     pause_->setEnabled(play && local && live);
+    play_here_->setEnabled(play && local && game_->started());
+    play_as_->setEnabled(play_here_->isEnabled());
     act_hint_->setEnabled(hint_->isEnabled() || mode() == Mode::Lessons || mode() == Mode::Practice);
     pause_->setText(game_->paused() ? tr("Resume") : tr("Pause"));
     act_undo_->setEnabled(take_back_->isEnabled());
@@ -1645,6 +1673,12 @@ void MainWindow::runScript(Script script) {
             return;
         }
         if (game_->state() == GameState::EngineThinking && !late && !online_game_) return;
+        if (!script.take_over.isEmpty()) {
+            play_as_->setCurrentIndex(script.take_over == "black" ? 1 : 0);
+            playFromHere();
+            script.take_over.clear();
+            return;  // the engine may move first now
+        }
         if (script.resign) {
             if (online_game_) {
 #ifdef CHESSCPP_HAS_ONLINE

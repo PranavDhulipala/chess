@@ -107,7 +107,7 @@ int main(int argc, char* argv[]) {
     // Smoke test: ChessCpp --screenshot out.png [--moves e2e4,g1f3] [--rank] [--tab N] [--lesson N]
     //   [--clock N] [--theme Blue] [--opponent own|stockfish|online] [--resign] [--open-game]
     //   [--online host:port --online-user NAME [--online-password PW] [--online-challenge NAME|*]]
-    //   Track 13: [--variant chess960|koth|three-check|atomic|crazyhouse] [--chess960 N] [--side white|black|random]
+    //   Track 13: [--variant chess960|koth|three-check|atomic|crazyhouse] [--chess960 N] [--side white|black|random] [--take-over white|black]
     //   [--handicap queen|rook|knight|two-pieces|pawn-and-move] [--time 3+2|-] [--new-game-dialog]
     //   [--practice SCENARIO-ID] [--puzzle-run [MINUTES]]   (--moves then go into the scenario or the run)
     // Tabs: 0 Play, 1 Lessons, 2 Position editor, 3 Games (if the game database is available), then Practice.
@@ -136,6 +136,7 @@ int main(int argc, char* argv[]) {
                           .variant = option("--variant"),
                           .chess960 = number("--chess960"),
                           .side = option("--side"),
+                          .take_over = option("--take-over"),
                           .handicap = option("--handicap"),
                           .time = option("--time"),
                           .new_game_dialog = args.contains("--new-game-dialog"),

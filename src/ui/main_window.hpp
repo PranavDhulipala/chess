@@ -100,6 +100,7 @@ struct Script {
     QString variant;           // "crazyhouse", "chess960", "koth", ...
     int chess960 = -1;         // Chess960 start position number
     QString side;              // "white", "black", "random"
+    QString take_over;         // "white" or "black": after the moves, "Play from here" as that side
     QString handicap;          // "knight", "rook", "queen", "two-pieces", "pawn-and-move"
     QString time;              // "3+2", or "-" for untimed
     bool new_game_dialog = false;  // open the New game dialog
@@ -168,7 +169,9 @@ private:
     void startSetup(const chess::GameSetup& setup);  // a game planned by chess::plan_game
     // A game from a position (a lesson, the editor): the current options' engine, level and clock.
     void startGame(const chess::Position& start, chess::Color me);
-    void beginGame(const chess::Position& start, chess::Color me);
+    // `history`: continue that game (its start and moves) instead of starting from `start`.
+    void beginGame(const chess::Position& start, chess::Color me, const chess::Game* history = nullptr);
+    void playFromHere();  // continue the shown position of this game, as the side picked in play_as_
     void saveOptions();
     void onBoardMove(chess::Move m);
     void togglePause();
@@ -306,6 +309,8 @@ private:
     QPushButton* nav_prev_ = nullptr;
     QPushButton* nav_next_ = nullptr;
     QPushButton* nav_last_ = nullptr;
+    QComboBox* play_as_ = nullptr;
+    QPushButton* play_here_ = nullptr;
     // lessons tab
     QStackedWidget* lesson_pages_ = nullptr;
     QTreeWidget* lesson_list_ = nullptr;
