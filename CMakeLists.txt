@@ -140,6 +140,8 @@ add_subdirectory(src/async)
 # Track 9: our own engine (chess_search, chess_own_engine) and matches (chess_match_lib).
 add_subdirectory(src/search)
 add_subdirectory(src/match)
+# Track 10D: self-play data for retraining the NNUE.
+add_subdirectory(src/selfplay)
 
 # Track 3: `cmake --install` support and the chessConfig.cmake package files.
 include(ChessInstall)
@@ -155,6 +157,8 @@ add_executable(chesscpp_engine apps/chesscpp_engine.cpp)
 target_link_libraries(chesscpp_engine PRIVATE chess_search)
 add_executable(chess_match apps/chess_match.cpp)
 target_link_libraries(chess_match PRIVATE chess_match_lib chess_own_engine)
+add_executable(chess_selfplay apps/chess_selfplay.cpp)  # track 10D
+target_link_libraries(chess_selfplay PRIVATE chess_selfplay_lib)
 
 # Labs: small programs with a bug on purpose, to catch with tools (docs/labs/).
 add_executable(lab_dangling_reference labs/track02/dangling_reference.cpp)
@@ -293,6 +297,8 @@ endif()
 chess_test(language_tests track1 tests/language_tests.cpp tests/pgn_tests.cpp)
 chess_test(memory_tests track2 tests/memory_tests.cpp)
 chess_test(search_tests track9 tests/search_tests.cpp tests/match_tests.cpp tests/search_nnue_tests.cpp)
+chess_test(selfplay_tests track10 tests/selfplay_tests.cpp)
+target_link_libraries(selfplay_tests PRIVATE chess_selfplay_lib)
 target_link_libraries(search_tests PRIVATE chess_own_engine chess_match_lib)
 target_compile_definitions(search_tests PRIVATE CHESSCPP_ENGINE_EXE="$<TARGET_FILE:chesscpp_engine>")
 add_dependencies(search_tests chesscpp_engine)
