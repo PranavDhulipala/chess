@@ -1,0 +1,4 @@
+[submodule "third_party/stockfish"]
+	path = third_party/stockfish
+	url = https://github.com/official-stockfish/Stockfish.git
+	ignore = untracked

@@ -9,6 +9,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(CHESSCPP_BUILD_APP "Build the Qt 6 desktop app (needs Qt 6)" ON)
 set(CHESSCPP_STOCKFISH "" CACHE FILEPATH
     "Optional: a Stockfish executable to copy next to the app and to use in tests")
+# If nothing names a Stockfish, use the one built from the submodule
+# (third_party/stockfish, pinned to Stockfish 17) by tools/build-stockfish.sh.
+if(NOT CHESSCPP_STOCKFISH AND NOT DEFINED ENV{CHESSCPP_STOCKFISH})
+    foreach(_sf stockfish stockfish.exe)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stockfish/src/${_sf}")
+            set(CHESSCPP_STOCKFISH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stockfish/src/${_sf}"
+                CACHE FILEPATH "Stockfish built from the submodule" FORCE)
+            message(STATUS "Stockfish: ${CHESSCPP_STOCKFISH} (submodule)")
+            break()
+        endif()
+    endforeach()
+endif()
 option(CHESSCPP_SHARED "Build chess_core as a shared library (DLL / .so) instead of a static one" OFF)
 option(CHESSCPP_BUILD_LABS "Build the standalone labs in labs/ (track 3: ODR and ABI demos)" OFF)
 

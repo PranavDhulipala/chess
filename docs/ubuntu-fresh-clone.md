@@ -13,9 +13,18 @@ Protobuf/gRPC, libsystemd) and Stockfish, and makes GCC 14 the default. It
 uses `sudo apt-get`, so it asks for your password:
 
 ```bash
-git clone <your ChessCpp remote or path> ChessCpp
+git clone --recurse-submodules https://github.com/PranavDhulipala/chess.git ChessCpp
 cd ChessCpp
 bash tools/setup-ubuntu.sh
+```
+
+`setup-ubuntu.sh` also installs the apt Stockfish. To use Stockfish 17 from
+the submodule instead (the version the tests were written against), build it
+and leave `CHESSCPP_STOCKFISH` unset. CMake then finds it on its own:
+
+```bash
+git submodule update --init third_party/stockfish   # if you cloned without --recurse-submodules
+bash tools/build-stockfish.sh                       # third_party/stockfish/src/stockfish
 ```
 
 Track 11 (security and release engineering) recommends a few more packages:

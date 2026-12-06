@@ -39,8 +39,22 @@ out against Stockfish.
 ## Build
 
 You need CMake 3.24+, a C++23 compiler, Qt 6.5+ for the app, and Stockfish to
-play (it is GPL-licensed, so it is not bundled: https://stockfishchess.org,
-or `sudo apt install stockfish`).
+play. Stockfish is GPL-licensed, so its code is not copied into this repo.
+Instead, `third_party/stockfish` is a git submodule pinned to Stockfish 17,
+the version the tests expect. Get it in one of these ways:
+
+- Build it from the submodule (Linux, WSL, or MSYS2 on Windows):
+
+  ```bash
+  git submodule update --init third_party/stockfish
+  bash tools/build-stockfish.sh
+  ```
+
+  CMake then finds `third_party/stockfish/src/stockfish` without being told.
+- Use one you already have: `sudo apt install stockfish`, or a download from
+  https://stockfishchess.org. Pass it with `-DCHESSCPP_STOCKFISH=...` or the
+  `CHESSCPP_STOCKFISH` environment variable. Either of those takes priority
+  over the submodule.
 
 ### Windows (Visual Studio 2022)
 
