@@ -145,11 +145,13 @@ to under 10 ms).
 - *Now:* a move is timed when the host receives it, and a flag falls on the
   host's clock. A host that is offline while the guest thinks therefore
   charges the guest for the outage, until the move gets through.
-- *Later, crediting moves played during a host outage:* the guest stamps its
-  move with the host time it was played (its clock plus the offset estimate,
-  taking the late end of the ±round-trip/2 uncertainty). The host credits
-  `arrival - max(stamp, outage start, position sent)`, at most 2 minutes, and
-  only for an outage it saw itself (disconnected or closed). If the guest's
+- *Proposal, not built: crediting moves played during a host outage.* The
+  guest would stamp its move with the host time it was played (its clock plus
+  the offset estimate, taking the late end of the ±round-trip/2 uncertainty).
+  The host would credit `arrival - max(stamp, outage start, position sent)`,
+  only for an outage it saw itself (disconnected or closed), up to a cap that
+  is still open: a fixed 2 minutes would be most of a 3-minute blitz clock, so
+  the cap probably has to scale with the time control. If the guest's
   flag had fallen before the stamp, the loss stands. While the host is
   offline, and for a few seconds after it reconnects, a guest's flag is
   provisional: the timeout is published only if no move arrives whose
