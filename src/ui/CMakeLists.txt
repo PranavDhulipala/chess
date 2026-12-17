@@ -59,6 +59,10 @@ if(CHESS_WEB)
     # and nothing to install. The page (web/) goes next to the .js and .wasm,
     # so the build folder is the whole site.
     target_link_options(chess PRIVATE "SHELL:--embed-file ${_network}@/nnue/chess-768.nnue")
+    # Qt reserves 4 GB of shared memory up front by default; phones (Safari
+    # on iOS above all) sometimes can't, and the page dies with "Out of
+    # memory". The app uses about 100 MB.
+    set_target_properties(chess PROPERTIES QT_WASM_MAXIMUM_MEMORY "512MB")
     target_link_options(chess PRIVATE
         "SHELL:--embed-file ${PROJECT_SOURCE_DIR}/src/vision/chess-squares.cvsn@/vision/chess-squares.cvsn")
     add_custom_command(TARGET chess POST_BUILD
