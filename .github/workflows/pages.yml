@@ -47,12 +47,12 @@ jobs:
 
       # A trimmed Qt for WebAssembly (qtbase and, for online play,
       # qtwebsockets) built from source by scripts/build-qt-wasm.sh. Building
-      # it needs the desktop Qt's tools (moc, rcc).
+      # it needs the desktop Qt's tools (moc, rcc), which load ICU.
       - name: Qt
         if: steps.qt-cache.outputs.cache-hit != 'true'
         run: |
           pipx install aqtinstall
-          aqt install-qt linux desktop $QT_VERSION linux_gcc_64 --archives qtbase -O ~/Qt
+          aqt install-qt linux desktop $QT_VERSION linux_gcc_64 --archives qtbase icu -O ~/Qt
           JOBS="$(nproc)" bash scripts/build-qt-wasm.sh ~/Qt/$QT_VERSION/wasm_trimmed
 
       - name: Build
