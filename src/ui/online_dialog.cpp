@@ -27,7 +27,10 @@ using ui::qs;
 OnlineDialog::OnlineDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("Play a friend"));
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(new QLabel(tr("Play someone live over the internet. No coach, hints or take-backs for either of you.")));
+    // Wrapped, so the dialog fits a phone's width instead of the sentence's.
+    auto* intro = new QLabel(tr("Play someone live over the internet. No coach, hints or take-backs for either of you."));
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
 
     // Invite: pick the game, get a link to send.
     auto* invite = new QGroupBox(tr("Invite a friend"));
@@ -64,6 +67,7 @@ OnlineDialog::OnlineDialog(QWidget* parent) : QDialog(parent) {
     join_row->addWidget(join_button);
     layout->addWidget(join);
     error_ = new QLabel;
+    error_->setWordWrap(true);
     error_->setStyleSheet("color: #d32f2f");
     layout->addWidget(error_);
 

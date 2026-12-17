@@ -802,6 +802,7 @@ void MainWindow::setOnlineEndpoints(const QUrl& broker, const QString& page) {
 void MainWindow::openOnlineDialog() {
     auto* dialog = new OnlineDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setMaximumWidth(std::max(width(), 320));  // a phone's browser window: never wider than the screen
     connect(dialog, &OnlineDialog::hostRequested, this, [this, dialog](online::GameSetup setup) {
         dialog->showInvite(hostOnline(setup));
     });
