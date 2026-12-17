@@ -76,7 +76,7 @@ void ScriptRunner::step() {
         script_.tab = -1;
     }
     if (!script_.paste_image.isEmpty()) {
-        w_.tabs_->setCurrentWidget(w_.editor_);
+        w_.tabs_->setCurrentIndex(1);  // the Position editor
         w_.editor_->pasteImage(QImage(script_.paste_image));
         script_.paste_image.clear();
         return;

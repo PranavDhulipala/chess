@@ -15,6 +15,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QScrollArea>
+#include <QScreen>
+#include <QScroller>
 #include <QShortcut>
 #include <QSplitter>
 #include <QTabWidget>
@@ -69,14 +71,14 @@ MainWindow::MainWindow(Engines engines, QWidget* parent)
     game_ = std::make_unique<GameController>(player_, *engines_.coach, executor_, clock_source_);
     game_->add_listener(this);
 
-    auto* splitter = new QSplitter;
-    splitter->addWidget(buildBoardColumn());
+    splitter_ = new QSplitter;
+    splitter_->addWidget(buildBoardColumn());
     buildMenus();  // before the tabs: refreshControls() mirrors the tabs' buttons in the menu
     buildTabs();
-    splitter->addWidget(tabs_);
-    splitter->setStretchFactor(0, 3);
-    splitter->setStretchFactor(1, 2);
-    setCentralWidget(splitter);
+    splitter_->addWidget(tabs_);
+    splitter_->setStretchFactor(0, 3);
+    splitter_->setStretchFactor(1, 2);
+    setCentralWidget(splitter_);
     resize(1220, 800);
 
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
@@ -240,16 +242,42 @@ void MainWindow::buildTabs() {
     ranking_ = new MoveRanking(*engines_.analyst, executor_, this);
     review_ = new ReviewPanel(*game_);
     play_ = new PlayPanel(*game_, settings_.coach, plan_, review_, *ranking_);
-    // Two plans and a proposal can outgrow the window: scroll rather than squeeze the text.
-    auto* play_scroll = new QScrollArea;
-    play_scroll->setWidget(play_);
-    play_scroll->setWidgetResizable(true);
-    play_scroll->setFrameShape(QFrame::NoFrame);
-    play_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    tabs_->addTab(play_scroll, tr("Play"));
+    // Two plans and a proposal can outgrow the window, and on a phone the tabs
+    // get what's left below the board: scroll (a finger drags too) rather
+    // than squeeze the text.
+    const auto scrolling = [](QWidget* page) {
+        auto* scroll = new QScrollArea;
+        scroll->setWidget(page);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        QScroller::grabGesture(scroll->viewport(), QScroller::TouchGesture);
+        return scroll;
+    };
+    tabs_->addTab(scrolling(play_), tr("Play"));
     editor_ = new PositionEditor;
-    tabs_->addTab(editor_, tr("Position editor"));
+    tabs_->addTab(scrolling(editor_), tr("Position editor"));
     tabs_->setMinimumWidth(400);
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event) {
+    QMainWindow::resizeEvent(event);
+    // The screen's shape, not the window's: side by side, the window can't be
+    // narrower than both columns, so on a phone it would never get taller than wide.
+    const QSize area = screen() ? screen()->availableSize() : size();
+    const Qt::Orientation o = area.width() < area.height() ? Qt::Vertical : Qt::Horizontal;
+    if (o == splitter_->orientation()) return;
+    splitter_->setOrientation(o);
+    tabs_->setMinimumWidth(o == Qt::Horizontal ? 400 : 0);  // a phone is narrower than 400
+    if (o == Qt::Vertical) {
+        // The board column gets a square board plus its clocks and status line; the tabs the rest.
+        const int board = std::min(area.height() * 2 / 3, area.width() + 130);
+        splitter_->setSizes({board, area.height() - board});
+        // Side by side it was held wider than the screen; now it can fit (the browser's full screen page).
+        if (isFullScreen()) QTimer::singleShot(0, this, [this] { setGeometry(screen()->geometry()); });
+    } else {
+        splitter_->setSizes({width() * 3 / 5, width() * 2 / 5});
+    }
 }
 
 void MainWindow::connectPlayTab() {
@@ -333,7 +361,7 @@ MainWindow::~MainWindow() {
 // ============================================================================
 
 MainWindow::Mode MainWindow::mode() const {
-    return tabs_ && tabs_->currentWidget() == editor_ ? Mode::Editor : Mode::Play;
+    return tabs_ && tabs_->currentWidget()->isAncestorOf(editor_) ? Mode::Editor : Mode::Play;
 }
 
 void MainWindow::onTabChanged(int) {

@@ -21,6 +21,12 @@
     header a { color: #8ab4f8; }
     /* The app needs about 840 x 680 pixels: smaller windows scroll the page. */
     #screen { flex: 1 0 auto; min-height: 840px; min-width: 680px; }
+    /* A phone held upright: the app stacks the board over the tabs and fits
+       the screen, so no minimum (the page scrolling would fight the board). */
+    @media (max-width: 700px) {
+      #screen { min-width: 0; min-height: 0; flex: 1 1 0; }
+      header { padding: 4px 8px; font-size: 12px; }
+    }
     #status { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; }
   </style>
 </head>

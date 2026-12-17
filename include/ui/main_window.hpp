@@ -52,6 +52,7 @@
 
 class QAction;
 class QLabel;
+class QSplitter;
 class QTabWidget;
 class QTimer;
 class BoardWidget;
@@ -104,6 +105,10 @@ public:
      *        Stockfish, "stockfish" falls back to our engine.
      */
     void setOpponent(const QString& opponent);
+
+protected:
+    /** @brief Lays the board and the tabs out side by side, or one above the other when the window is taller than wide (a phone). */
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     friend class ScriptRunner;  // the --screenshot test driver
@@ -257,6 +262,7 @@ private:
     QLabel* clock_bottom_ = nullptr;
     QLabel* status_ = nullptr;
     QTimer* clock_timer_ = nullptr;
+    QSplitter* splitter_ = nullptr;  // the board column and the tabs
     QTabWidget* tabs_ = nullptr;
     PlayPanel* play_ = nullptr;
     PlanPanel* plan_ = nullptr;
