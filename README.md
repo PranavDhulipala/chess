@@ -183,16 +183,23 @@ WebAssembly and published to GitHub Pages by
   box and voice (they need a local language model), CUDA and AVX2, the
   trainer and the command-line programs.
 
-Building it needs Emscripten 5.0.5 (the version Qt 6.12 is built with), Qt
-6.12.1 for WebAssembly (multithreaded) and a desktop Qt of the same version
-for its tools:
+Building it needs Emscripten 5.0.5 (the version Qt 6.12 is built with), a
+desktop Qt 6.12.1 for its tools (moc, rcc) and Qt 6.12.1 for WebAssembly.
+The page downloads the app whole before it starts, and a WebAssembly build
+links Qt statically, so whatever Qt reaches on its own ships too: time
+zones, screen-reader support, document formats, unused widgets.
+[scripts/build-qt-wasm.sh](scripts/build-qt-wasm.sh) builds Qt from source
+for size with those switched off (about an hour, once), which takes the
+download from 7.6 to 4.8 MB (gzip; 21 to 11 MB raw). The prebuilt Qt
+(`aqt install-qt all_os wasm 6.12.1 wasm_multithread -m qtwebsockets`)
+works too, just bigger.
 
 ```bash
 git clone https://github.com/emscripten-core/emsdk.git ~/.local/src/emsdk
 ~/.local/src/emsdk/emsdk install 5.0.5 && ~/.local/src/emsdk/emsdk activate 5.0.5
 source ~/.local/src/emsdk/emsdk_env.sh
-aqt install-qt all_os wasm 6.12.1 wasm_multithread -m qtwebsockets -O ~/Qt   # pip install aqtinstall
-~/Qt/6.12.1/wasm_multithread/bin/qt-cmake -S . -B build/wasm -G "Unix Makefiles" \
+bash scripts/build-qt-wasm.sh ~/Qt/6.12.1/wasm_trimmed
+~/Qt/6.12.1/wasm_trimmed/bin/qt-cmake -S . -B build/wasm -G "Unix Makefiles" \
       -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$HOME/Qt/6.12.1/gcc_64
 cmake --build build/wasm -j$(nproc)
 python3 -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/src/ui

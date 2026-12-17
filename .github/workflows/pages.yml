@@ -36,26 +36,28 @@ jobs:
           version: ${{ env.EMSDK_VERSION }}
           actions-cache-folder: emsdk-cache
 
+      # The cache is keyed on the build script, so changing a feature switch
+      # rebuilds Qt (about an hour); otherwise it's restored in seconds.
       - name: Cache Qt
         id: qt-cache
         uses: actions/cache@v4
         with:
           path: ~/Qt
-          key: qt-${{ env.QT_VERSION }}-wasm_multithread-qtbase-qtwebsockets-v2
+          key: qt-${{ env.QT_VERSION }}-wasm_trimmed-${{ hashFiles('scripts/build-qt-wasm.sh') }}
 
-      # qtbase (Core, Gui, Widgets, Network) and, for online play, the
-      # WebSockets module. The WebAssembly build also needs the desktop Qt's
-      # tools (moc, rcc).
+      # A trimmed Qt for WebAssembly (qtbase and, for online play,
+      # qtwebsockets) built from source by scripts/build-qt-wasm.sh. Building
+      # it needs the desktop Qt's tools (moc, rcc).
       - name: Qt
         if: steps.qt-cache.outputs.cache-hit != 'true'
         run: |
           pipx install aqtinstall
           aqt install-qt linux desktop $QT_VERSION linux_gcc_64 --archives qtbase -O ~/Qt
-          aqt install-qt all_os wasm $QT_VERSION wasm_multithread --archives qtbase -m qtwebsockets -O ~/Qt
+          JOBS="$(nproc)" bash scripts/build-qt-wasm.sh ~/Qt/$QT_VERSION/wasm_trimmed
 
       - name: Build
         run: |
-          ~/Qt/$QT_VERSION/wasm_multithread/bin/qt-cmake -S . -B build/wasm -G "Unix Makefiles" \
+          ~/Qt/$QT_VERSION/wasm_trimmed/bin/qt-cmake -S . -B build/wasm -G "Unix Makefiles" \
             -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$HOME/Qt/$QT_VERSION/gcc_64
           cmake --build build/wasm -j"$(nproc)"
 
