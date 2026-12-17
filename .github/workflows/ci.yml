@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - name: Windows (MSVC)
-            os: windows-latest
+            os: windows-2022   # has Visual Studio 2022; windows-latest moved to VS 2026
             preset: vs2022
             build: release
             test: release
