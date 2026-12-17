@@ -126,6 +126,13 @@ public:
      * @param invite From the link the friend sent.
      */
     void joinOnline(const chess::online::Invite& invite);
+    /**
+     * @brief Reopens the online game this app hosted when it last closed, if
+     *        it was still on: same room, same moves, the clocks as if it had
+     *        stayed open. The friend's app catches up when it hears the host.
+     * @return Whether there was one to reopen.
+     */
+    bool resumeOnline();
     /** @brief Test hook: the online game's state as JSON ("{}" if none). */
     std::string onlineStateJson() const;
     /** @brief Test hook: drops the online game's WebSocket as a network failure would. */
@@ -168,8 +175,12 @@ private:
     void openOnlineDialog();
     /** @brief The online game is known: show it on the board, with the online rules. */
     void beginOnlineGame(chess::Color me);
-    /** @brief Leaves the online game, if any (a new game against the engine replaces it). */
+    /** @brief Leaves the online game, if any (a new game against the engine replaces it), and forgets its save. */
     void leaveOnline();
+    /** @brief Creates the online game and connects its signals; start() or resume() comes next. */
+    void createOnline(chess::online::Role role, const chess::online::Invite& invite);
+    /** @brief Host: writes the game to the settings, so a restart can reopen it. */
+    void saveOnline();
     /** @brief Shows or hides the tabs and the evaluation bar, as View > Board only says. */
     void applyBoardOnly();
     QWidget* buildBoardColumn();

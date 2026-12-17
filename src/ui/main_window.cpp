@@ -7,13 +7,13 @@
 #include "ui/main_window.hpp"
 
 #include <QActionGroup>
+#include <QClipboard>
 #include <QFile>
 #include <QFileDialog>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
-#include <QClipboard>
-#include <QGuiApplication>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QScrollArea>
@@ -31,6 +31,7 @@
 #include "app/game_file.hpp"
 #include "app/levels.hpp"
 #include "core/notation.hpp"
+#include "online/protocol.hpp"
 #include "ui/board_widget.hpp"
 #include "ui/eval_bar.hpp"
 #include "ui/new_game_dialog.hpp"
@@ -807,31 +808,49 @@ void MainWindow::openOnlineDialog() {
     dialog->open();
 }
 
-QString MainWindow::hostOnline(const online::GameSetup& setup) {
+void MainWindow::createOnline(online::Role role, const online::Invite& invite) {
     leaveOnline();
-    const online::Invite invite = online::make_invite();
-    online_ = std::make_unique<OnlineGame>(online::Role::Host, invite, broker_.isEmpty() ? QUrl(net::MqttTransport::kDefaultBroker) : broker_,
+    online_ = std::make_unique<OnlineGame>(role, invite, broker_.isEmpty() ? QUrl(net::MqttTransport::kDefaultBroker) : broker_,
                                            *game_, this);
     connect(online_.get(), &OnlineGame::ready, this, &MainWindow::beginOnlineGame);
     connect(online_.get(), &OnlineGame::changed, this, [this] {
+        saveOnline();
         refreshClocks();
         refreshStatus();
         refreshControls();
     });
+}
+
+QString MainWindow::hostOnline(const online::GameSetup& setup) {
+    const online::Invite invite = online::make_invite();
+    createOnline(online::Role::Host, invite);
     online_->start(setup);
+    saveOnline();  // the friend may open the link after a restart
     return qs(online::invite_link(invite, invite_page_.isEmpty() ? online::DefaultPageUrl : invite_page_.toStdString()));
 }
 
-void MainWindow::joinOnline(const online::Invite& invite) {
+bool MainWindow::resumeOnline() {
+    QSettings& settings = store_.qsettings();
+    const auto save = online::decode_save(settings.value("online/host").toString().toStdString());
+    if (!save || save->result.outcome != Outcome::Ongoing) {
+        settings.remove("online/host");  // nothing to go back to
+        return false;
+    }
+    createOnline(online::Role::Host, save->invite);
+    if (online_->resume(*save)) return true;
     leaveOnline();
-    online_ = std::make_unique<OnlineGame>(online::Role::Guest, invite, broker_.isEmpty() ? QUrl(net::MqttTransport::kDefaultBroker) : broker_,
-                                           *game_, this);
-    connect(online_.get(), &OnlineGame::ready, this, &MainWindow::beginOnlineGame);
-    connect(online_.get(), &OnlineGame::changed, this, [this] {
-        refreshClocks();
-        refreshStatus();
-        refreshControls();
-    });
+    return false;
+}
+
+void MainWindow::saveOnline() {
+    if (!online_ || online_->role() != online::Role::Host || scripted_) return;
+    QSettings& settings = store_.qsettings();
+    settings.setValue("online/host", QString::fromStdString(online_->saveText()));
+    settings.sync();  // now: a closing browser tab doesn't wait for later
+}
+
+void MainWindow::joinOnline(const online::Invite& invite) {
+    createOnline(online::Role::Guest, invite);
     play_->setSummary(tr("<b>Joining your friend's game…</b>"));
     online_->start();
     refreshStatus();
@@ -857,6 +876,7 @@ void MainWindow::beginOnlineGame(Color me) {
 
 void MainWindow::leaveOnline() {
     if (!online_) return;
+    if (online_->role() == online::Role::Host && !scripted_) store_.qsettings().remove("online/host");
     player_.set_target(nullptr);  // cancels the controller's wait for the friend
     online_.reset();
     play_->setOnline(false);

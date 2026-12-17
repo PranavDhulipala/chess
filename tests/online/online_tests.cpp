@@ -10,9 +10,12 @@
 #include <gtest/gtest.h>
 
 #include <QMessageAuthenticationCode>
+#include <algorithm>
 #include <deque>
 #include <format>
 #include <functional>
+#include <random>
+#include <tuple>
 #include <memory>
 #include <string>
 #include <vector>
@@ -272,8 +275,10 @@ TEST(OnlineProtocol, EveryMessageRoundTrips) {
         {Role::Guest, 3, MoveProposal{4, "e7e8q"}},
         {Role::Guest, 4, ResignRequest{}},
         {Role::Host, 5,
-         HostState{Blitz, 2, {"g1f3", "b8c6"}, {290s, 301s, true, Color::White}, {Outcome::Ongoing, Ending::None}, 3}},
-        {Role::Host, 6, HostState{{Color::Black, {}}, 0, {}, {}, {Outcome::Draw, Ending::Timeout}, {}}},
+         HostState{Blitz, 2, {"g1f3", "b8c6"}, {290s, 301s, true, Color::White}, {Outcome::Ongoing, Ending::None}, 3, 81'234}},
+        {Role::Host, 6, HostState{{Color::Black, {}}, 0, {}, {}, {Outcome::Draw, Ending::Timeout}, {}, {}}},
+        {Role::Guest, 7, TimeProbe{-5}},
+        {Role::Host, 8, TimeReply{12, 1'700'000'000'000, 1'700'000'000'003}},
     };
     for (const Message& msg : msgs) {
         const std::string wire = encode(msg, inv, hmac);
@@ -305,6 +310,10 @@ TEST(OnlineProtocol, DecodeRejectsForgedAndMalformed) {
              R"("role":"guest","seq":1,"type":"move","ply":1.5,"uci":"e7e5"})",
              R"("role":"guest","seq":1,"type":"move","ply":1})",
              R"("role":"spy","seq":1,"type":"resign"})",
+             R"("role":"host","seq":1,"type":"ping","t1":5})",    // probes go guest to host
+             R"("role":"guest","seq":1,"type":"pong","t1":5,"t2":6,"t3":7})",
+             R"("role":"host","seq":1,"type":"pong","t1":5,"t2":6})",
+             R"("role":"guest","seq":1,"type":"ping","t1":0.5})",
          })
         EXPECT_FALSE(decode(sign(head + std::string(rest)), inv, hmac)) << rest;
     EXPECT_FALSE(decode(sign("not json"), inv, hmac));
@@ -325,7 +334,7 @@ TEST(OnlineTag, TamperedPayloadIsDropped) {
 TEST(OnlineTag, WrongSecretIsDropped) {
     Match m;
     const Invite forger{m.invite.room, make_invite().secret};
-    m.inject(encode({Role::Host, 99, HostState{{}, 0, {"e2e4"}, {}, {}, {}}}, forger, hmac));
+    m.inject(encode({Role::Host, 99, HostState{{}, 0, {"e2e4"}, {}, {}, {}, {}}}, forger, hmac));
     m.inject(encode({Role::Guest, 99, ResignRequest{}}, forger, hmac));
     EXPECT_EQ(m.guest.stats().bad_tag, 2);
     EXPECT_EQ(m.host.stats().bad_tag, 2);
@@ -717,6 +726,401 @@ TEST(OnlineResign, GuestResignationWhileAwayIsResent) {
     m.broker.pump();
     EXPECT_EQ(m.host.result(), (GameEnd{Outcome::WhiteWins, Ending::Resignation}));
     m.in_sync();
+}
+
+// ---------------------------------------------------------------------------
+// 11. The host closes and reopens: the save
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Wall-clock time in ms for the manual clock: any fixed epoch will do.
+std::int64_t wall(const ManualClock& c) {
+    return 1'700'000'000'000 + std::chrono::duration_cast<std::chrono::milliseconds>(c.now().time_since_epoch()).count();
+}
+
+// The host's app closes for `closed`, then a new one picks up its save on a
+// new connection. The old session stays, disconnected, as a closed app is.
+struct Restart {
+    Restart(Match& m, Millis closed) : m(m) {
+        const HostSave saved = decode_save(encode_save(m.host.save(wall(m.time)))).value();  // through text, as on disk
+        m.broker.disconnect(m.host_link);
+        m.broker.pump();
+        m.time.advance(closed);
+        restored = host.restore(saved, wall(m.time));
+        host.start();
+        m.broker.connect(link);
+        m.broker.pump();
+    }
+    void in_sync() const {
+        EXPECT_EQ(ucis(host), ucis(m.guest));
+        EXPECT_EQ(host.game().position().fen(), m.guest.game().position().fen());
+        EXPECT_EQ(host.result(), m.guest.result());
+        EXPECT_EQ(host.clocks(), m.guest.clocks());
+    }
+    Match& m;
+    FakeBroker::Link& link = m.broker.add();
+    Session host{Role::Host, m.invite, link, hmac, m.time};
+    bool restored = false;
+};
+
+}  // namespace
+
+TEST(OnlineSave, RoundTripsThroughText) {
+    Match m(Blitz);
+    ASSERT_TRUE(m.play(m.host, "e2e4"));
+    m.time.advance(7s);
+    const HostSave save = m.host.save(wall(m.time));
+    EXPECT_EQ(save.moves, (std::vector<std::string>{"e2e4"}));
+    EXPECT_TRUE(save.running);
+    EXPECT_EQ(save.active, Color::Black);
+    EXPECT_EQ(save.deadline_ms, wall(m.time) + Millis(5min - 7s).count());
+    EXPECT_EQ(decode_save(encode_save(save)), save);
+    EXPECT_FALSE(decode_save("{}"));
+    EXPECT_FALSE(decode_save("not json"));
+}
+
+TEST(OnlineSave, HostReopensMidgameWithTheSameBoardAndClocks) {
+    Match m(Blitz);
+    ASSERT_TRUE(m.play(m.host, "e2e4"));
+    ASSERT_TRUE(m.play(m.guest, "e7e5"));
+    m.time.advance(10s);  // white thinks, then the host's app closes for 20 s
+    Restart r(m, 20s);
+    ASSERT_TRUE(r.restored);
+    EXPECT_EQ(ucis(r.host), (std::vector<std::string>{"e2e4", "e7e5"}));
+    // White's clock ran all along: 5:03 after its move, minus 30 s.
+    EXPECT_EQ(r.host.clocks(), (ClockState{5min + 3s - 30s, 5min + 3s, true, Color::White}));
+    EXPECT_TRUE(r.host.joined());  // the guest answered the restarted host's hello
+    r.in_sync();
+    // Play goes on in both directions.
+    const auto f3 = parse_uci(r.host.game().position(), "g1f3");
+    ASSERT_TRUE(r.host.play(*f3));
+    m.broker.pump();
+    ASSERT_TRUE(m.play(m.guest, "b8c6"));
+    EXPECT_EQ(ucis(r.host).size(), 4u);
+    r.in_sync();
+}
+
+TEST(OnlineSave, GuestMoveWhileTheHostIsClosedArrivesAfterTheRestart) {
+    Match m(Blitz);
+    ASSERT_TRUE(m.play(m.host, "e2e4"));
+    const HostSave saved = m.host.save(wall(m.time));
+    m.broker.disconnect(m.host_link);
+    m.time.advance(4s);
+    ASSERT_TRUE(m.play(m.guest, "e7e5"));  // nobody hears it
+    m.time.advance(6s);
+    auto& link = m.broker.add();
+    Session host{Role::Host, m.invite, link, hmac, m.time};
+    ASSERT_TRUE(host.restore(saved, wall(m.time)));
+    host.start();
+    m.broker.connect(link);
+    m.broker.pump();
+    EXPECT_EQ(ucis(host), (std::vector<std::string>{"e2e4", "e7e5"}));  // resent on the host's hello
+    // v1: the move is timed when the host receives it, after the restart.
+    EXPECT_EQ(host.clocks(), (ClockState{5min + 3s, 5min + 3s - 10s, true, Color::White}));
+    EXPECT_EQ(ucis(m.guest), ucis(host));
+    EXPECT_EQ(m.guest.clocks(), host.clocks());
+}
+
+TEST(OnlineSave, FlagThatFellWhileTheHostWasClosedEndsTheGame) {
+    Match m({Color::White, {1min, 0s}});
+    ASSERT_TRUE(m.play(m.host, "e2e4"));
+    Restart r(m, 61s);  // black's minute ran out meanwhile
+    ASSERT_TRUE(r.restored);
+    EXPECT_EQ(r.host.result(), (GameEnd{Outcome::WhiteWins, Ending::Timeout}));
+    EXPECT_EQ(r.host.clocks(), (ClockState{1min, 0s, false, Color::Black}));
+    r.in_sync();
+    EXPECT_FALSE(m.play(m.guest, "e7e5"));
+}
+
+TEST(OnlineSave, BeforeTheGuestJoinedTheClockWaits) {
+    Match m(Blitz, false);
+    m.broker.connect(m.host_link);
+    m.broker.pump();
+    Restart r(m, 1h);  // the friend opens the link an hour later
+    ASSERT_TRUE(r.restored);
+    m.broker.connect(m.guest_link);
+    m.broker.pump();
+    EXPECT_EQ(r.host.clocks(), (ClockState{5min, 5min, true, Color::White}));
+    r.in_sync();
+}
+
+TEST(OnlineSave, RestoreRefusesAnotherRoomOrMovesThatDontReplay) {
+    Match m(Blitz);
+    ASSERT_TRUE(m.play(m.host, "e2e4"));
+    HostSave save = m.host.save(wall(m.time));
+    ManualClock time;
+    FakeBroker broker;
+    Session other{Role::Host, make_invite(), broker.add(), hmac, time};
+    EXPECT_FALSE(other.restore(save, wall(time)));
+    save.moves.push_back("e2e4");  // not legal now
+    Session same{Role::Host, m.invite, broker.add(), hmac, time};
+    EXPECT_FALSE(same.restore(save, wall(time)));
+    Session guest{Role::Guest, m.invite, broker.add(), hmac, time};
+    EXPECT_FALSE(guest.restore(m.host.save(wall(m.time)), wall(time)));
+}
+
+// ---------------------------------------------------------------------------
+// 12. The host's clock as the guest sees it: time probes over uneven delays
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Another app's clock: the same time, read from a different origin.
+class ShiftedClock final : public ClockSource {
+public:
+    ShiftedClock(const ClockSource& base, Millis by) : base_(base), by_(by) {}
+    TimePoint now() const override { return base_.now() + by_; }
+
+private:
+    const ClockSource& base_;
+    Millis by_;
+};
+
+// A broker whose deliveries take time: each message reaches the other side
+// after delay(from host?) and the simulated time moves only in run(), from
+// one delivery to the next, ticking the sessions every 100 ms as the UI does.
+class DelayBroker {
+public:
+    using Delay = std::function<Millis(bool from_host, std::mt19937& rng)>;
+
+    struct Link final : Transport {
+        Link(DelayBroker& b, bool host) : broker(b), is_host(host) {}
+        void start(std::string, Handlers h) override { handlers = std::move(h); }
+        void publish(std::string_view payload) override { broker.send(is_host, std::string(payload)); }
+        bool connected() const override { return true; }
+        DelayBroker& broker;
+        bool is_host;
+        Handlers handlers;
+    };
+
+    DelayBroker(ManualClock& time, Delay delay) : time_(time), delay_(std::move(delay)) {}
+
+    Link host{*this, true}, guest{*this, false};
+
+    void connect() {
+        host.handlers.connected();
+        guest.handlers.connected();
+    }
+    // Runs for `d`: deliveries in time order, a tick every 100 ms; after
+    // each delivery to the guest, `on_guest_delivery`.
+    void run(Millis d, Session& h, Session& g, const std::function<void()>& on_guest_delivery = {}) {
+        const auto end = time_.now() + d;
+        while (time_.now() < end) {
+            const auto tick = next_tick_;
+            const auto next = queue_.empty() ? end : std::min(end, queue_.front().at);
+            if (tick <= next) {
+                time_.advance(std::chrono::duration_cast<Millis>(tick - time_.now()));
+                h.tick();
+                g.tick();
+                next_tick_ += 100ms;
+                continue;
+            }
+            time_.advance(std::chrono::duration_cast<Millis>(next - time_.now()));
+            while (!queue_.empty() && queue_.front().at <= time_.now()) {
+                const Msg m = queue_.front();
+                std::pop_heap(queue_.begin(), queue_.end(), std::greater<>{});
+                queue_.pop_back();
+                (m.to_host ? host : guest).handlers.received(m.bytes);
+                if (!m.to_host && on_guest_delivery) on_guest_delivery();
+            }
+        }
+    }
+
+private:
+    struct Msg {
+        ClockSource::TimePoint at;
+        std::uint64_t order;  // FIFO among equal times
+        bool to_host;
+        std::string bytes;
+        bool operator>(const Msg& o) const { return std::tie(at, order) > std::tie(o.at, o.order); }
+    };
+    void send(bool from_host, std::string bytes) {
+        queue_.push_back({time_.now() + delay_(from_host, rng_), order_++, !from_host, std::move(bytes)});
+        std::push_heap(queue_.begin(), queue_.end(), std::greater<>{});
+    }
+
+    ManualClock& time_;
+    Delay delay_;
+    std::mt19937 rng_{12345};
+    std::vector<Msg> queue_;  // a min-heap on (at, order)
+    std::uint64_t order_ = 0;
+    ClockSource::TimePoint next_tick_{};
+};
+
+// The running side's time left.
+Millis running(const ClockState& c) { return c.active == Color::White ? c.white : c.black; }
+
+struct SyncReport {
+    Millis offset_error{0};  // estimate minus truth
+    Millis bound{0};         // delay / 2 of the sample used
+    double raw_display = 0;  // mean |guest - host| running clock, timed from each state's arrival
+    double display = 0;      // the same, timed from when the host read its clocks
+    double raw_display_max = 0, display_max = 0;
+};
+
+// A 20-ply game over a broker with the given delays; the guest's clock is
+// 37 s ahead of the host's. After each host state reaches the guest, compares
+// the guest's running clock with the host's at that instant.
+SyncReport measure(const DelayBroker::Delay& delay) {
+    constexpr Millis kTrueOffset = -37s;  // host minus guest
+    ManualClock time;
+    ShiftedClock guest_clock(time, -kTrueOffset);
+    DelayBroker broker(time, delay);
+    const Invite invite = make_invite();
+    Session host{Role::Host, invite, broker.host, hmac, time};
+    Session guest{Role::Guest, invite, broker.guest, hmac, guest_clock};
+    host.host(Blitz);
+    host.start();
+    guest.start();
+    broker.connect();
+
+    double raw_sum = 0, sum = 0, raw_max = 0, max = 0;
+    int n = 0;
+    const auto sample = [&] {
+        const TimeSync ts = guest.time_sync();
+        if (ts.samples == 0 || !guest.clocks().running || guest.clocks().active != host.clocks().active) return;
+        const double err = static_cast<double>((running(guest.clocks()) - running(host.clocks())).count());
+        const double raw = err + static_cast<double>(ts.shift.count());  // as if timed from the arrival
+        sum += std::abs(err);
+        raw_sum += std::abs(raw);
+        max = std::max(max, std::abs(err));
+        raw_max = std::max(raw_max, std::abs(raw));
+        ++n;
+    };
+    broker.run(10s, host, guest);  // the burst of probes, then a few more
+    const std::vector<std::string> game = {"e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7",
+                                           "f1e1", "b7b5", "a4b3", "d7d6", "c2c3", "e8g8", "h2h3", "c6b8", "d2d4", "b8d7"};
+    for (std::size_t i = 0; i < game.size(); ++i) {
+        Session& mover = i % 2 == 0 ? host : guest;
+        broker.run(3s, host, guest, sample);  // thinking
+        const auto m = parse_uci(mover.game().position(), game[i]);
+        EXPECT_TRUE(m && mover.play(*m)) << game[i];
+    }
+    broker.run(3s, host, guest, sample);
+    EXPECT_EQ(ucis(host), game);
+    EXPECT_EQ(ucis(guest), game);
+    EXPECT_GT(n, 0);
+
+    const TimeSync ts = guest.time_sync();
+    SyncReport r;
+    r.offset_error = ts.offset - kTrueOffset;
+    r.bound = ts.delay / 2;
+    r.display = sum / n;
+    r.raw_display = raw_sum / n;
+    r.display_max = max;
+    r.raw_display_max = raw_max;
+    return r;
+}
+
+DelayBroker::Delay fixed(Millis up, Millis down) {
+    return [=](bool from_host, std::mt19937&) { return from_host ? down : up; };
+}
+// A base delay plus a uniformly random extra, per direction.
+DelayBroker::Delay jitter(Millis up, Millis up_extra, Millis down, Millis down_extra) {
+    return [=](bool from_host, std::mt19937& rng) {
+        const Millis extra = from_host ? down_extra : up_extra;
+        std::uniform_int_distribution<std::int64_t> d(0, extra.count());
+        return (from_host ? down : up) + Millis(d(rng));
+    };
+}
+
+}  // namespace
+
+TEST(OnlineTimeSync, SymmetricDelaysGiveTheExactOffset) {
+    const SyncReport r = measure(fixed(50ms, 50ms));
+    EXPECT_LE(std::abs(r.offset_error.count()), 1);
+    EXPECT_LE(r.display_max, 1.0);       // the guest's running clock matches the host's
+    EXPECT_NEAR(r.raw_display, 50, 1.0);  // without: off by the time in transit
+}
+
+TEST(OnlineTimeSync, AsymmetryShowsUpAsHalfTheDifferenceWithinTheBound) {
+    // A slow downlink: the estimate is off by (up - down) / 2, which the
+    // round trip bounds; the display still gains on the raw one.
+    const SyncReport slow_down = measure(fixed(20ms, 120ms));
+    EXPECT_NEAR(slow_down.offset_error.count(), -50, 1);
+    EXPECT_LE(std::abs(slow_down.offset_error.count()), slow_down.bound.count());
+    EXPECT_NEAR(slow_down.display, 50, 1.0);
+    EXPECT_NEAR(slow_down.raw_display, 120, 1.0);
+    // A slow uplink: the same error the other way, and now the correction
+    // costs more than it saves (the state's own transit was short).
+    const SyncReport slow_up = measure(fixed(120ms, 20ms));
+    EXPECT_NEAR(slow_up.offset_error.count(), 50, 1);
+    EXPECT_NEAR(slow_up.display, 50, 1.0);
+    EXPECT_NEAR(slow_up.raw_display, 20, 1.0);
+}
+
+TEST(OnlineTimeSync, JitterIsFilteredByTheQuickestRoundTrip) {
+    const SyncReport r = measure(jitter(40ms, 300ms, 40ms, 300ms));
+    EXPECT_LE(std::abs(r.offset_error.count()), r.bound.count());
+    EXPECT_LT(r.display, r.raw_display);
+}
+
+TEST(OnlineTimeSync, MeasureUnderUnevenDelays) {
+    struct Case {
+        const char* name;
+        DelayBroker::Delay delay;
+    };
+    const Case cases[] = {
+        {"symmetric 50/50 ms", fixed(50ms, 50ms)},
+        {"slow down 20/120", fixed(20ms, 120ms)},
+        {"slow up 120/20", fixed(120ms, 20ms)},
+        {"jitter 40+U(300) both", jitter(40ms, 300ms, 40ms, 300ms)},
+        {"jitter, slow down 30+U(50)/150+U(400)", jitter(30ms, 50ms, 150ms, 400ms)},
+        {"jitter, slow up 150+U(400)/30+U(50)", jitter(150ms, 400ms, 30ms, 50ms)},
+    };
+    std::printf("\n  %-40s %10s %8s %14s %14s\n", "delays up/down (guest to host / back)", "offset err", "bound",
+                "display mean", "raw mean");
+    for (const Case& c : cases) {
+        const SyncReport r = measure(c.delay);
+        std::printf("  %-40s %8lld ms %5lld ms %8.0f (%4.0f) %8.0f (%4.0f)\n", c.name,
+                    static_cast<long long>(r.offset_error.count()), static_cast<long long>(r.bound.count()), r.display,
+                    r.display_max, r.raw_display, r.raw_display_max);
+        EXPECT_LE(std::abs(r.offset_error.count()), r.bound.count() + 1) << c.name;
+        EXPECT_LE(r.display_max, static_cast<double>(r.bound.count() + 1)) << c.name;
+    }
+    std::printf("  (display: mean |guest - host| running clock after each host state, ms; max in brackets)\n\n");
+}
+
+TEST(OnlineTimeSync, ARestartedHostIsMeasuredAgain) {
+    Match m(Blitz);
+    for (int i = 0; i < 3; ++i) {
+        m.time.advance(1s);
+        m.guest.tick();
+        m.broker.pump();
+    }
+    EXPECT_EQ(m.guest.time_sync().samples, 3);
+    m.broker.inject(room_topic(m.invite), m.signed_msg(Role::Host, Hello{0}, 5000));  // the host's hello: new clock?
+    m.broker.pump();
+    EXPECT_EQ(m.guest.time_sync().delay, Millis{0});  // nothing kept from before
+    m.time.advance(1s);
+    m.guest.tick();
+    m.broker.pump();
+    EXPECT_EQ(m.guest.time_sync().samples, 4);
+}
+
+TEST(OnlineTimeSync, UnknownAndRepeatedRepliesAreIgnored) {
+    Match m(Blitz);
+    m.time.advance(1s);
+    m.guest.tick();  // a probe at t1 = 1000
+    m.broker.pump();
+    ASSERT_EQ(m.guest.time_sync().samples, 1);
+    const int dups = m.guest.stats().duplicates;
+    m.inject(m.signed_msg(Role::Host, TimeReply{1000, 1000, 1000}, 6000));  // answered already
+    m.inject(m.signed_msg(Role::Host, TimeReply{424242, 0, 0}, 6001));     // never asked
+    EXPECT_EQ(m.guest.time_sync().samples, 1);
+    EXPECT_EQ(m.guest.stats().duplicates, dups + 2);
+}
+
+TEST(OnlineTimeSync, UntimedGamesDontProbe) {
+    Match m;
+    m.time.advance(5s);
+    for (int i = 0; i < 20; ++i) {
+        m.time.advance(1s);
+        m.guest.tick();
+    }
+    m.broker.pump();
+    EXPECT_EQ(m.guest.time_sync().samples, 0);
 }
 
 // ---------------------------------------------------------------------------

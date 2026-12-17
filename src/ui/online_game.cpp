@@ -7,15 +7,18 @@
 #include "ui/online_game.hpp"
 
 #include <QByteArrayView>
+#include <QDateTime>
 #include <QMessageAuthenticationCode>
 #include <QTimer>
 
 #include <algorithm>
+#include <chrono>
 #include <span>
 #include <format>
 #include <utility>
 
 #include "core/notation.hpp"
+#include "online/protocol.hpp"
 
 using namespace chess;
 using namespace chess::online;
@@ -98,6 +101,17 @@ void OnlineGame::start(const GameSetup& setup) {
     }
 }
 
+bool OnlineGame::resume(const HostSave& save) {
+    if (role_ != Role::Host || !session_->restore(save, QDateTime::currentMSecsSinceEpoch())) return false;
+    session_->start();
+    started_on_board_ = true;
+    emit ready(session_->my_color());  // a new game on the board...
+    rebuild();                         // ...then the saved one in its place
+    return true;
+}
+
+std::string OnlineGame::saveText() const { return encode_save(session_->save(QDateTime::currentMSecsSinceEpoch())); }
+
 void OnlineGame::setup_received() {
     if (started_on_board_) return;
     started_on_board_ = true;
@@ -152,16 +166,20 @@ std::string OnlineGame::stateJson() const {
     const ClockState c = s.clocks();
     const GameEnd r = s.result();
     const SessionStats& st = s.stats();
+    const TimeSync ts = s.time_sync();
     const char* connection = s.connection() == Connection::Connected ? "connected"
                              : s.connection() == Connection::Reconnecting ? "reconnecting"
                                                                           : "connecting";
     return std::format(
         "{{\"role\":\"{}\",\"connection\":\"{}\",\"setup\":{},\"me\":\"{}\",\"fen\":\"{}\",\"board_fen\":\"{}\","
         "\"moves\":{},\"board_moves\":{},\"delivered\":{},\"white_ms\":{},\"black_ms\":{},\"running\":{},"
-        "\"active\":\"{}\",\"result\":\"{}\",\"bad_tag\":{},\"rejected\":{},\"duplicates\":{},\"gaps\":{}}}",
+        "\"active\":\"{}\",\"result\":\"{}\",\"bad_tag\":{},\"rejected\":{},\"duplicates\":{},\"gaps\":{},"
+        "\"now_ms\":{},\"samples\":{},\"offset_ms\":{},\"delay_ms\":{},\"shift_ms\":{}}}",
         role_ == Role::Host ? "host" : "guest", connection, s.setup() ? "true" : "false",
         s.my_color() == Color::White ? "w" : "b", s.game().position().fen(), game_.game().position().fen(),
         uciList(s.game().moves()), uciList(game_.game().moves()), delivered_, c.white.count(), c.black.count(),
         c.running ? "true" : "false", c.active == Color::White ? "w" : "b", outcomeText(r.outcome), st.bad_tag,
-        st.rejected_move, st.duplicates, st.gaps);
+        st.rejected_move, st.duplicates, st.gaps,
+        std::chrono::duration_cast<std::chrono::milliseconds>(steady_.now().time_since_epoch()).count(), ts.samples,
+        ts.offset.count(), ts.delay.count(), ts.shift.count());
 }

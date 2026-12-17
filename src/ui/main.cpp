@@ -58,7 +58,8 @@ std::unique_ptr<chess::IEngine> ownStandIn() {
 
 // The online test driver's commands, one per line on stdin, run on the GUI
 // thread: "move e2e4", "state" (prints "state <json>"), "drop" (the
-// WebSocket fails as a network would), "quit".
+// WebSocket fails as a network would), "shot file.png" (a picture of the
+// window), "quit".
 void runCommand(MainWindow& window, const std::string& line) {
     if (line.starts_with("move ")) {
         std::printf("moved %s %s\n", line.substr(5).c_str(), window.playUci(line.substr(5)) ? "ok" : "rejected");
@@ -67,6 +68,8 @@ void runCommand(MainWindow& window, const std::string& line) {
     } else if (line == "drop") {
         window.dropOnlineForTest();
         std::printf("dropped\n");
+    } else if (line.starts_with("shot ")) {
+        std::printf("shot %s\n", window.grab().save(QString::fromStdString(line.substr(5))) ? "ok" : "failed");
     } else if (line == "quit") {
         QApplication::quit();
     }
@@ -175,7 +178,9 @@ int main(int argc, char* argv[]) {
     // Online play: --broker wss://host:port/path and --invite-page URL (where
     // invite links point) change the defaults; --online-host 3+2|- [--online-color
     // white|black] hosts a game and prints "invite <link>"; --online-join
-    // <link> joins one. With either, stdin takes the commands in runCommand().
+    // <link> joins one; without either, a game this app hosted when it last
+    // closed reopens. With --online-host, --online-join or --commands, stdin
+    // takes the commands in runCommand().
     window.setOnlineEndpoints(QUrl(option("--broker")), option("--invite-page"));
     const auto readCommands = [&window] {
         // Detached, blocked in a read until the process ends. The raw descriptor
@@ -196,10 +201,11 @@ int main(int argc, char* argv[]) {
         setup.host_color = color == "black" ? chess::Color::Black : chess::Color::White;
         std::printf("invite %s\n", window.hostOnline(setup).toStdString().c_str());
         std::fflush(stdout);
-        readCommands();
     } else if (const QString link = option("--online-join"); !link.isEmpty()) {
         if (const auto invite = chess::online::parse_invite(link.toStdString())) window.joinOnline(*invite);
-        readCommands();
+    } else if (!scripted) {
+        window.resumeOnline();
     }
+    if (args.contains("--online-host") || args.contains("--online-join") || args.contains("--commands")) readCommands();
     return QApplication::exec();
 }

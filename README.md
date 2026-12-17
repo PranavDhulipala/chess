@@ -25,7 +25,8 @@ the Chess engine, no install. See [Browser build](#browser-build).
   a time control, send the invite link; your friend opens it in the browser
   or pastes it into the app. Moves are numbered and signed with a secret
   that only the link carries; a dropped connection catches up on reconnect,
-  and the host's app keeps both clocks. No coach, hints or take-backs.
+  and the host's app keeps both clocks (and reopens the game after a restart
+  or a page reload). No coach, hints or take-backs.
 - **Position editor**, with Play from here.
 - **Position from a screenshot**: paste (Ctrl+V) or drop a screenshot of a
   2D board (lichess, chess.com, this app) on the Position editor. It finds
@@ -129,8 +130,30 @@ or `qt6-websockets-dev`); the app needs it, the libraries and their tests don't.
 The relay is EMQX's free public broker (`wss://broker.emqx.io:8084/mqtt`;
 `--broker` on the desktop, `?broker=` in the browser picks another). Anyone
 can read a public broker's messages: the secret keeps others from moving
-for you, it doesn't hide the game. The host's app is the source of truth: if
-it closes, the game is over.
+for you, it doesn't hide the game.
+
+**Online clocks.** The host's app is the source of truth. It saves the room,
+the moves, the result and the running clock's deadline (wall-clock time) on
+every change, so after a restart the time it was closed has counted against
+the side to move, as on a board, and a flag that fell meanwhile ends the game.
+The guest estimates the host's clock with NTP's four timestamps over the same
+room and runs its clock display from when the host read it rather than from
+when the message arrived (`OnlineTimeSync` in `tests/online` measures it over
+uneven and jittery delays; over EMQX the display went from about 330 ms off
+to under 10 ms).
+
+- *Now:* a move is timed when the host receives it, and a flag falls on the
+  host's clock. A host that is offline while the guest thinks therefore
+  charges the guest for the outage, until the move gets through.
+- *Later, crediting moves played during a host outage:* the guest stamps its
+  move with the host time it was played (its clock plus the offset estimate,
+  taking the late end of the ±round-trip/2 uncertainty). The host credits
+  `arrival - max(stamp, outage start, position sent)`, at most 2 minutes, and
+  only for an outage it saw itself (disconnected or closed). If the guest's
+  flag had fallen before the stamp, the loss stands. While the host is
+  offline, and for a few seconds after it reconnects, a guest's flag is
+  provisional: the timeout is published only if no move arrives whose
+  credited time leaves the clock above zero. A published result is final.
 
 **Headless smoke test.** The app can screenshot itself without a display:
 

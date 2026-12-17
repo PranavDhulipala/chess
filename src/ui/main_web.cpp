@@ -5,7 +5,8 @@
  * The desktop main (main.cpp) looks for Stockfish and starts it as a child
  * process; a browser can't, so here our engine is the opponent, the coach
  * and the analyst. No command-line flags: a web page has none; the page's
- * address stands in for the online ones (#join=, ?broker=, ?test=1).
+ * address stands in for the online ones (#join=, ?broker=, ?test=1). A game
+ * this page hosted reopens after a reload.
  */
 
 #include <QApplication>
@@ -19,6 +20,7 @@
 #include <memory>
 #include <string>
 
+#include "app/new_game.hpp"
 #include "online/invite.hpp"
 #include "search/own_engine.hpp"
 #include "ui/main_window.hpp"
@@ -34,6 +36,13 @@ void testDrop() {
     if (test_hooks && the_window) the_window->dropOnlineForTest();
 }
 bool testPlay(std::string uci) { return test_hooks && the_window && the_window->playUci(uci); }
+// Hosts a game with this time control ("3+2", "-" for none) as White; returns the invite link.
+std::string testHost(std::string tc) {
+    if (!test_hooks || !the_window) return {};
+    chess::online::GameSetup setup;
+    if (tc != "-") setup.time_control = chess::parse_time_control(tc).value_or(chess::TimeControl{});
+    return the_window->hostOnline(setup).toStdString();
+}
 
 // Our engine as coach or analyst: full strength, PeSTO, as on the desktop
 // without Stockfish. Two threads: the browser gives each its own worker.
@@ -49,6 +58,7 @@ EMSCRIPTEN_BINDINGS(chess_test_hooks) {
     emscripten::function("chessTestState", &testState);
     emscripten::function("chessTestDrop", &testDrop);
     emscripten::function("chessTestPlay", &testPlay);
+    emscripten::function("chessTestHost", &testHost);
 }
 
 int main(int argc, char* argv[]) {
@@ -80,5 +90,6 @@ int main(int argc, char* argv[]) {
     window.setOnlineEndpoints(QUrl(query.queryItemValue("broker", QUrl::FullyDecoded)),
                               page.adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString());
     if (const auto invite = chess::online::parse_invite(page.fragment().toStdString())) window.joinOnline(*invite);
+    else window.resumeOnline();  // a game this page hosted before a reload
     return QApplication::exec();
 }

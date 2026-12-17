@@ -5,10 +5,18 @@
  *
  * The host's clock starts when the guest first says hello (both players are
  * in the room), or at the first move if the host moves before that.
+ *
+ * In a timed game the guest probes the host's clock (NTP's four timestamps)
+ * and keeps the estimate from the round trip that took least time: the true
+ * offset is within half of it. Each host state says when the host read its
+ * clocks, so the guest runs the active clock from that moment rather than
+ * from the state's arrival. Only the display uses it: the host times a move
+ * when it receives it.
  */
 #include "online/session.hpp"
 
 #include <algorithm>
+#include <deque>
 #include <vector>
 
 #include "core/notation.hpp"
@@ -19,6 +27,22 @@ namespace chess::online {
 namespace {
 
 constexpr Millis kHelloRetry{2000};  // how often a guest without the setup says hello again
+// A restarted host numbers its messages this far above the saved number: it
+// may have sent some after the last save, and the guest ignores host
+// messages numbered at or below one it has seen.
+constexpr std::uint64_t kSeqGapAfterRestart = 1'000'000;
+
+// Time probes: a burst after connecting, then a steady trickle.
+constexpr int kBurstProbes = 5;
+constexpr Millis kBurstInterval{1000};
+constexpr Millis kProbeInterval{10'000};
+constexpr std::size_t kSamplesKept = 8;    // the estimate is the best of these
+constexpr std::size_t kProbesOutstanding = 8;
+constexpr Millis kMaxShift{2000};          // never move a state's clocks back further than this
+
+std::int64_t ms(ClockSource::TimePoint t) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count();
+}
 
 GameEnd board_end(const Game& game) {
     const GameResult r = game.result();
@@ -73,6 +97,16 @@ struct Session::Impl {
     ClockSource::TimePoint clocks_at{};
     std::uint64_t last_state_seq = 0;        // older host states are stale
     ClockSource::TimePoint hello_at{};       // our last hello, repeated until the setup arrives
+    struct Sample {
+        Millis offset;  // host minus guest
+        Millis delay;   // round trip, less the host's turnaround
+    };
+    std::deque<Sample> samples;              // the last kSamplesKept
+    int samples_total = 0;
+    std::vector<std::int64_t> probes_out;    // t1 of probes not answered yet
+    ClockSource::TimePoint probe_at{};
+    int burst = 0;                           // probes since connecting or the host's hello
+    Millis shift{0};                         // how far back the last state's clocks were moved
 
     Color me() const {
         const Color host = setup ? setup->host_color : Color::White;
@@ -101,7 +135,7 @@ struct Session::Impl {
         from = std::clamp(from, 0, count(game));
         std::vector<std::string> moves;
         for (const Move& m : game.moves().subspan(static_cast<std::size_t>(from))) moves.push_back(to_uci(m));
-        send(HostState{*setup, from, std::move(moves), clocks_now(), end, rejected});
+        send(HostState{*setup, from, std::move(moves), clocks_now(), end, rejected, ms(source.now())});
     }
 
     void start_clock(Color to_move) {
@@ -141,7 +175,7 @@ struct Session::Impl {
         return true;
     }
 
-    void on_guest(const Payload& p) {
+    void on_guest(const Payload& p, ClockSource::TimePoint received) {
         if (!guest_heard) {
             guest_heard = true;
             notify([](SessionListener& l) { l.connection_changed(); });
@@ -156,6 +190,8 @@ struct Session::Impl {
         } else if (std::holds_alternative<ResignRequest>(p)) {
             if (!over(end)) finish({win_for(me()), Ending::Resignation});
             else publish_state(n);  // already over: tell the guest how
+        } else if (const auto* probe = std::get_if<TimeProbe>(&p)) {
+            send(TimeReply{probe->t1, ms(received), ms(source.now())});
         }
     }
 
@@ -198,7 +234,50 @@ struct Session::Impl {
         pending.reset();
     }
 
-    void on_state(const HostState& s, std::uint64_t msg_seq) {
+    // ---- guest: the host's clock --------------------------------------
+
+    bool probe_due() const {
+        if (!setup || !setup->time_control.enabled() || over(end) || connection != Connection::Connected) return false;
+        return source.now() - probe_at >= (burst < kBurstProbes ? kBurstInterval : kProbeInterval);
+    }
+
+    void probe() {
+        probe_at = source.now();
+        ++burst;
+        probes_out.push_back(ms(probe_at));
+        if (probes_out.size() > kProbesOutstanding) probes_out.erase(probes_out.begin());
+        send(TimeProbe{ms(probe_at)});
+    }
+
+    void on_reply(const TimeReply& r, ClockSource::TimePoint received) {
+        const auto out = std::ranges::find(probes_out, r.t1);
+        if (out == probes_out.end()) {  // not ours, or answered already
+            ++stats.duplicates;
+            return;
+        }
+        probes_out.erase(out);
+        const std::int64_t t4 = ms(received);
+        const Millis delay{(t4 - r.t1) - (r.t3 - r.t2)};
+        if (delay < Millis::zero()) return;  // impossible: a confused host
+        samples.push_back({Millis{((r.t2 - r.t1) + (r.t3 - t4)) / 2}, delay});
+        if (samples.size() > kSamplesKept) samples.pop_front();
+        ++samples_total;
+    }
+
+    // The kept sample with the shortest round trip: the least room for asymmetry.
+    std::optional<Sample> best_sample() const {
+        if (samples.empty()) return std::nullopt;
+        return *std::ranges::min_element(samples, {}, &Sample::delay);
+    }
+
+    // A new host clock (a restart), or a new path to it: measure again.
+    void forget_time() {
+        samples.clear();
+        probes_out.clear();
+        burst = 0;
+    }
+
+    void on_state(const HostState& s, std::uint64_t msg_seq, ClockSource::TimePoint received) {
         if (msg_seq <= last_state_seq) {  // replayed or overtaken
             ++stats.duplicates;
             return;
@@ -243,7 +322,13 @@ struct Session::Impl {
         if (over(host_end)) resign_pending = false;
         end = guest_end();
         host_clocks = s.clocks;
-        clocks_at = source.now();
+        clocks_at = received;
+        if (const auto best = best_sample(); best && s.at) {
+            // When the host read the clocks, on our clock; within a bound of the truth.
+            const ClockSource::TimePoint read{Millis{*s.at} - best->offset};
+            clocks_at = std::clamp(read, received - kMaxShift, received);
+        }
+        shift = std::chrono::duration_cast<Millis>(received - clocks_at);
 
         if (first_setup) {
             // Our first hello may have gone out before the host subscribed; the
@@ -293,6 +378,7 @@ struct Session::Impl {
         } else {
             send(Hello{confirmed()});
             hello_at = source.now();
+            burst = 0;
             resend();
         }
     }
@@ -309,11 +395,14 @@ struct Session::Impl {
             return;
         }
         if (msg->from == role) return;  // our own, echoed by the broker
-        if (role == Role::Host) on_guest(msg->payload);
+        const ClockSource::TimePoint received = source.now();
+        if (role == Role::Host) on_guest(msg->payload, received);
         else if (std::holds_alternative<Hello>(msg->payload)) {
+            forget_time();             // it may have restarted with a new clock
             send(Hello{confirmed()});  // the host is back: tell it what we have, resend what it may lack
             resend();
-        } else if (const auto* s = std::get_if<HostState>(&msg->payload)) on_state(*s, msg->seq);
+        } else if (const auto* s = std::get_if<HostState>(&msg->payload)) on_state(*s, msg->seq, received);
+        else if (const auto* r = std::get_if<TimeReply>(&msg->payload)) on_reply(*r, received);
     }
 };
 
@@ -328,6 +417,47 @@ void Session::host(const GameSetup& setup) {
     if (impl_->role != Role::Host) return;
     impl_->setup = setup;
     impl_->clock = ChessClock(setup.time_control, impl_->source);
+}
+
+HostSave Session::save(std::int64_t now_ms) const {
+    const Impl& s = *impl_;
+    const ClockState c = s.clocks_now();
+    HostSave out{.invite = s.invite,
+                 .setup = s.setup.value_or(GameSetup{}),
+                 .moves = to_uci(s.game.moves()),
+                 .result = s.end,
+                 .clock_started = s.clock_started,
+                 .white = c.white,
+                 .black = c.black,
+                 .active = c.active,
+                 .running = c.running,
+                 .seq = s.seq};
+    if (c.running) out.deadline_ms = now_ms + (c.active == Color::White ? c.white : c.black).count();
+    return out;
+}
+
+bool Session::restore(const HostSave& save, std::int64_t now_ms) {
+    Impl& s = *impl_;
+    if (s.role != Role::Host || save.invite != s.invite) return false;
+    Game game;
+    for (const std::string& uci : save.moves) {
+        const auto m = parse_uci(game.position(), uci);
+        if (!m || !game.play(*m)) return false;
+    }
+    host(save.setup);
+    s.game = std::move(game);
+    s.end = save.result;
+    s.seq = save.seq + kSeqGapAfterRestart;
+    s.clock_started = save.clock_started;
+    if (s.clock_started) {
+        ChessClock::Snapshot snap{{save.white, save.black}, save.active};
+        if (save.running) snap.remaining[save.active == Color::White ? 0 : 1] = Millis(save.deadline_ms - now_ms);
+        s.clock.start(save.active);
+        s.clock.restore(snap);
+        if (!save.running) s.clock.pause();
+    }
+    s.check_flag();  // it fell while the app was closed
+    return true;
 }
 
 void Session::start() {
@@ -368,6 +498,8 @@ void Session::tick() {
         // A hello sent before the host subscribed is lost: say it again.
         s.send(Hello{s.confirmed()});
         s.hello_at = s.source.now();
+    } else if (s.probe_due()) {
+        s.probe();
     }
 }
 
@@ -380,6 +512,16 @@ ClockState Session::clocks() const {
 GameEnd Session::result() const { return impl_->end; }
 Connection Session::connection() const { return impl_->connection; }
 const SessionStats& Session::stats() const { return impl_->stats; }
+TimeSync Session::time_sync() const {
+    const Impl& s = *impl_;
+    TimeSync out{.samples = s.samples_total, .shift = s.shift};
+    if (const auto best = s.best_sample()) {
+        out.offset = best->offset;
+        out.delay = best->delay;
+    }
+    return out;
+}
+
 bool Session::joined() const { return impl_->role == Role::Host ? impl_->guest_heard : impl_->setup.has_value(); }
 
 void Session::add_listener(SessionListener* l) { impl_->listeners.push_back(l); }

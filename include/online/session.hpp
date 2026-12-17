@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "app/clock.hpp"
 #include "app/game_controller.hpp"
@@ -48,6 +49,41 @@ struct ClockState {
     bool running = false;          // whether `active`'s clock runs
     Color active = Color::White;   // the side to move
     bool operator==(const ClockState&) const = default;
+};
+
+/**
+ * @brief What the host keeps on disk to pick the game up after a restart:
+ *        the room, the committed moves, the result and the clocks.
+ *
+ * A running clock is saved as its deadline in wall-clock time, so the time
+ * the host's app was closed counts against the side to move, as it would
+ * have on a board.
+ */
+struct HostSave {
+    Invite invite;
+    GameSetup setup;
+    std::vector<std::string> moves;  // the committed log, UCI
+    GameEnd result;
+    bool clock_started = false;      // the clock starts when the guest first says hello
+    Millis white{0};                 // time left when saved (the running side's is its deadline instead)
+    Millis black{0};
+    Color active = Color::White;
+    bool running = false;
+    std::int64_t deadline_ms = 0;    // Unix time in ms when the running side's flag falls
+    std::uint64_t seq = 0;           // our last message number: a restart numbers above it
+    bool operator==(const HostSave&) const = default;
+};
+
+/**
+ * @brief The guest's estimate of the host's clock, from time probes (NTP's
+ *        four timestamps). The true offset is within delay / 2 of `offset`.
+ */
+struct TimeSync {
+    int samples = 0;   // probes answered so far
+    Millis offset{0};  // host clock minus guest clock, from the kept sample with the shortest round trip
+    Millis delay{0};   // that sample's round trip, less the host's time between receiving and replying
+    Millis shift{0};   // how much earlier than its arrival the last host state was read: its time in transit
+    bool operator==(const TimeSync&) const = default;
 };
 
 /** @brief The state of the connection to the room. */
@@ -106,6 +142,22 @@ public:
     void start();
 
     /**
+     * @brief Host: what to keep on disk; save it whenever a listener hears of a change.
+     * @param now_ms Unix time in ms, to turn the running clock into a deadline.
+     * @return The save.
+     */
+    HostSave save(std::int64_t now_ms) const;
+    /**
+     * @brief Host only, before start(): picks up a saved game. The running
+     *        side's time is what is left before its deadline; if that has
+     *        passed, the game ends on time and the guest hears so on connect.
+     * @param save From save(), possibly in an earlier run of the app.
+     * @param now_ms Unix time in ms.
+     * @return False if the save is for another room or its moves don't replay.
+     */
+    bool restore(const HostSave& save, std::int64_t now_ms);
+
+    /**
      * @brief The local player's move.
      * @param m The move.
      * @return False if it isn't our turn, the move is illegal, or the game is over.
@@ -115,7 +167,8 @@ public:
     void resign();
     /**
      * @brief Host: ends the game on time if a flag fell. Guest: repeats its
-     *        hello until the setup arrives. Call it often (the UI's clock timer).
+     *        hello until the setup arrives, then probes the host's clock in a
+     *        timed game. Call it often (the UI's clock timer).
      */
     void tick();
 
@@ -125,8 +178,14 @@ public:
     std::optional<GameSetup> setup() const;
     /** @brief This app's colour; only meaningful once setup() is known. */
     Color my_color() const;
-    /** @brief The clocks now (the guest runs the active side locally between updates). */
+    /**
+     * @brief The clocks now. The guest runs the active side locally from when
+     *        the host read it (by the time probes' estimate; from the state's
+     *        arrival before there is one).
+     */
     ClockState clocks() const;
+    /** @brief Guest: the estimate of the host's clock (all zero on the host). */
+    TimeSync time_sync() const;
     /** @brief The result: Outcome::Ongoing while the game goes on. */
     GameEnd result() const;
     /** @brief The connection's state. */

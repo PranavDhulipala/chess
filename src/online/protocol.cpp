@@ -20,6 +20,7 @@ namespace {
 constexpr std::size_t MaxWire = 64 * 1024;
 constexpr int MaxPly = 10'000;
 constexpr double MaxMillis = 1e11;
+constexpr double MaxClock = 9e15;  // a clock reading in ms (exact in a double)
 
 // Indexed by the enums' values.
 constexpr std::array<std::string_view, 4> OutcomeNames = {"*", "1-0", "0-1", "1/2"};
@@ -55,6 +56,10 @@ std::string payload_json(const MoveProposal& m) {
     return std::format(R"("type":"move","ply":{},"uci":"{}")", m.ply, m.uci);
 }
 std::string payload_json(const ResignRequest&) { return R"("type":"resign")"; }
+std::string payload_json(const TimeProbe& p) { return std::format(R"("type":"ping","t1":{})", p.t1); }
+std::string payload_json(const TimeReply& r) {
+    return std::format(R"("type":"pong","t1":{},"t2":{},"t3":{})", r.t1, r.t2, r.t3);
+}
 std::string payload_json(const HostState& s) {
     std::string moves;
     for (const auto& m : s.moves) moves += std::format(R"({}"{}")", moves.empty() ? "" : ",", m);
@@ -66,6 +71,7 @@ std::string payload_json(const HostState& s) {
         color_char(s.clocks.active), OutcomeNames[static_cast<std::size_t>(s.result.outcome)],
         EndingNames[static_cast<std::size_t>(s.result.ending)]);
     if (s.rejected) out += std::format(R"(,"rejected":{})", *s.rejected);
+    if (s.at) out += std::format(R"(,"at":{})", *s.at);
     return out;
 }
 
@@ -122,6 +128,11 @@ std::optional<Payload> parse_state(const Json& j) {
         if (!r) return std::nullopt;
         s.rejected = static_cast<int>(*r);
     }
+    if (j.contains("at")) {
+        const auto at = whole(j["at"], -MaxClock, MaxClock);
+        if (!at) return std::nullopt;
+        s.at = static_cast<std::int64_t>(*at);
+    }
     return s;
 }
 
@@ -132,9 +143,23 @@ std::optional<Payload> parse_payload(const Json& j, Role from) {
         if (!have) return std::nullopt;
         return Hello{static_cast<int>(*have)};
     }
+    const auto clock = [&](std::string_view key) {
+        const auto v = whole(j[key], -MaxClock, MaxClock);
+        return v ? std::optional(static_cast<std::int64_t>(*v)) : std::nullopt;
+    };
     if (from == Role::Host) {
         if (type == "state") return parse_state(j);
+        if (type == "pong") {
+            const auto t1 = clock("t1"), t2 = clock("t2"), t3 = clock("t3");
+            if (!t1 || !t2 || !t3) return std::nullopt;
+            return TimeReply{*t1, *t2, *t3};
+        }
         return std::nullopt;
+    }
+    if (type == "ping") {
+        const auto t1 = clock("t1");
+        if (!t1) return std::nullopt;
+        return TimeProbe{*t1};
     }
     if (type == "move") {
         const auto ply = whole(j["ply"], 0, MaxPly);
@@ -146,6 +171,48 @@ std::optional<Payload> parse_payload(const Json& j, Role from) {
 }
 
 }  // namespace
+
+std::string encode_save(const HostSave& s) {
+    std::string moves;
+    for (const auto& m : s.moves) moves += std::format(R"({}"{}")", moves.empty() ? "" : ",", m);
+    return std::format(
+        R"({{"v":1,"room":"{}","secret":"{}","host":"{}","base":{},"inc":{},"moves":[{}],)"
+        R"("outcome":"{}","ending":"{}","started":{},"w":{},"b":{},"turn":"{}","run":{},"deadline":{},"seq":{}}})",
+        s.invite.room, s.invite.secret, color_char(s.setup.host_color), s.setup.time_control.base.count(),
+        s.setup.time_control.increment.count(), moves, OutcomeNames[static_cast<std::size_t>(s.result.outcome)],
+        EndingNames[static_cast<std::size_t>(s.result.ending)], s.clock_started, s.white.count(), s.black.count(),
+        color_char(s.active), s.running, s.deadline_ms, s.seq);
+}
+
+std::optional<HostSave> decode_save(std::string_view text) {
+    const auto doc = parse_json(text);
+    if (!doc || !doc->is_object() || (*doc)["v"].integer() != 1) return std::nullopt;
+    const Json& j = *doc;
+    const auto host = color_of(j["host"]), turn = color_of(j["turn"]);
+    const auto base = whole(j["base"], 0, MaxMillis), inc = whole(j["inc"], 0, MaxMillis);
+    const auto w = whole(j["w"], 0, MaxMillis), b = whole(j["b"], 0, MaxMillis);
+    const auto deadline = whole(j["deadline"], 0, 9e15), seq = whole(j["seq"], 0, 9e15);
+    const auto outcome = index_of(OutcomeNames, j["outcome"]), ending = index_of(EndingNames, j["ending"]);
+    if (!j["room"].is_string() || !j["secret"].is_string() || !host || !turn || !base || !inc || !w || !b || !deadline
+        || !seq || !outcome || !ending || !j["moves"].is_array() || !j["started"].is_bool() || !j["run"].is_bool())
+        return std::nullopt;
+    HostSave s;
+    s.invite = {j["room"].string(), j["secret"].string()};
+    s.setup = {*host, {Millis(static_cast<std::int64_t>(*base)), Millis(static_cast<std::int64_t>(*inc))}};
+    for (const Json& m : j["moves"].items()) {
+        if (!m.is_string()) return std::nullopt;
+        s.moves.push_back(m.string());
+    }
+    s.result = {static_cast<Outcome>(*outcome), static_cast<Ending>(*ending)};
+    s.clock_started = j["started"].boolean();
+    s.white = Millis(static_cast<std::int64_t>(*w));
+    s.black = Millis(static_cast<std::int64_t>(*b));
+    s.active = *turn;
+    s.running = j["run"].boolean();
+    s.deadline_ms = static_cast<std::int64_t>(*deadline);
+    s.seq = static_cast<std::uint64_t>(*seq);
+    return s;
+}
 
 std::string encode(const Message& msg, const Invite& invite, const MacFn& mac) {
     const std::string body = std::format(R"({{"v":1,"room":"{}","role":"{}","seq":{},{}}})", invite.room,

@@ -68,6 +68,14 @@ public:
 
     /** @brief Host: offers `setup` and connects. Guest: connects; ready() follows the host's first message. */
     void start(const chess::online::GameSetup& setup = {});
+    /**
+     * @brief Host: picks up a saved game (see Session::restore), connects and shows it.
+     * @param save From saveText() in an earlier run.
+     * @return False if the save doesn't fit this room or its moves don't replay.
+     */
+    bool resume(const chess::online::HostSave& save);
+    /** @brief Host: the save to keep, as text (it holds the invite's secret). */
+    std::string saveText() const;
     /** @brief The player's move reached the controller: send it (or rebuild if the session refuses). */
     void localMoved();
     /** @brief The player resigns. */
