@@ -26,7 +26,9 @@ the Chess engine, no install. See [Browser build](#browser-build).
   or pastes it into the app. Moves are numbered and signed with a secret
   that only the link carries; a dropped connection catches up on reconnect,
   and the host's app keeps both clocks (and reopens the game after a restart
-  or a page reload). No coach, hints or take-backs.
+  or a page reload). When the other app goes quiet for 15 seconds, the status
+  says you're waiting for your friend to reconnect. No coach, hints or
+  take-backs.
 - **Position editor**, with Play from here.
 - **Position from a screenshot**: paste (Ctrl+V) or drop a screenshot of a
   2D board (lichess, chess.com, this app) on the Position editor. It finds
@@ -140,7 +142,9 @@ The guest estimates the host's clock with NTP's four timestamps over the same
 room and runs its clock display from when the host read it rather than from
 when the message arrived (`OnlineTimeSync` in `tests/online` measures it over
 uneven and jittery delays; over EMQX the display went from about 330 ms off
-to under 10 ms).
+to under 10 ms). The probes double as the guest's heartbeat (every 5 seconds,
+untimed games too), so either side can tell its friend's app has gone quiet:
+nothing heard for 15 seconds while its own link is up.
 
 - *Now:* a move is timed when the host receives it, and a flag falls on the
   host's clock. A host that is offline while the guest thinks therefore

@@ -101,7 +101,7 @@ public:
     virtual void clocks_changed() {}
     /** @brief The game ended. */
     virtual void result_changed() {}
-    /** @brief The connection's state changed, or the host first heard the guest (joined()). */
+    /** @brief The connection's state changed, the host first heard the guest (joined()), or peer_silent() changed. */
     virtual void connection_changed() {}
 };
 
@@ -167,8 +167,9 @@ public:
     void resign();
     /**
      * @brief Host: ends the game on time if a flag fell. Guest: repeats its
-     *        hello until the setup arrives, then probes the host's clock in a
-     *        timed game. Call it often (the UI's clock timer).
+     *        hello until the setup arrives, then probes the host's clock (a
+     *        heartbeat in an untimed game). Both: notice a silent other side.
+     *        Call it often (the UI's clock timer).
      */
     void tick();
 
@@ -192,6 +193,14 @@ public:
     Connection connection() const;
     /** @brief The other side has been heard: for the host a message from the guest, for the guest the setup. */
     bool joined() const;
+    /**
+     * @brief The other app has gone quiet: nothing from it for a while
+     *        although our own link is up (its app closed, or its network
+     *        went). Only after it joined and while the game goes on; the
+     *        guest's heartbeat (its time probes) keeps a quiet game heard.
+     *        Changes are told through connection_changed().
+     */
+    bool peer_silent() const;
     /** @brief What was dropped so far. */
     const SessionStats& stats() const;
 

@@ -903,8 +903,8 @@ public:
         guest.handlers.connected();
     }
     // Runs for `d`: deliveries in time order, a tick every 100 ms; after
-    // each delivery to the guest, `on_guest_delivery`.
-    void run(Millis d, Session& h, Session& g, const std::function<void()>& on_guest_delivery = {}) {
+    // each delivery to the guest, `on_guest_delivery` with the message.
+    void run(Millis d, Session& h, Session& g, const std::function<void(std::string_view)>& on_guest_delivery = {}) {
         const auto end = time_.now() + d;
         while (time_.now() < end) {
             const auto tick = next_tick_;
@@ -922,7 +922,7 @@ public:
                 std::pop_heap(queue_.begin(), queue_.end(), std::greater<>{});
                 queue_.pop_back();
                 (m.to_host ? host : guest).handlers.received(m.bytes);
-                if (!m.to_host && on_guest_delivery) on_guest_delivery();
+                if (!m.to_host && on_guest_delivery) on_guest_delivery(m.bytes);
             }
         }
     }
@@ -977,7 +977,11 @@ SyncReport measure(const DelayBroker::Delay& delay) {
 
     double raw_sum = 0, sum = 0, raw_max = 0, max = 0;
     int n = 0;
-    const auto sample = [&] {
+    const auto sample = [&](std::string_view wire) {
+        // Only host states: between the guest's move and the host's answer the
+        // guest shows its own press, which no estimate of the host's clock fixes.
+        const auto msg = decode(wire, invite, hmac);
+        if (!msg || !std::holds_alternative<HostState>(msg->payload)) return;
         const TimeSync ts = guest.time_sync();
         if (ts.samples == 0 || !guest.clocks().running || guest.clocks().active != host.clocks().active) return;
         const double err = static_cast<double>((running(guest.clocks()) - running(host.clocks())).count());
@@ -1112,15 +1116,100 @@ TEST(OnlineTimeSync, UnknownAndRepeatedRepliesAreIgnored) {
     EXPECT_EQ(m.guest.stats().duplicates, dups + 2);
 }
 
-TEST(OnlineTimeSync, UntimedGamesDontProbe) {
+TEST(OnlineTimeSync, UntimedGamesProbeOnlyAsAHeartbeat) {
     Match m;
-    m.time.advance(5s);
     for (int i = 0; i < 20; ++i) {
         m.time.advance(1s);
         m.guest.tick();
+        m.broker.pump();
     }
+    // No burst: one every few seconds, enough to notice a host that went away.
+    EXPECT_GE(m.guest.time_sync().samples, 3);
+    EXPECT_LE(m.guest.time_sync().samples, 5);
+}
+
+// ---------------------------------------------------------------------------
+// Presence: noticing that the other app went quiet
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Both apps tick once a second for `seconds`, the broker delivering as they go.
+void run(Match& m, int seconds) {
+    for (int i = 0; i < seconds; ++i) {
+        m.time.advance(1s);
+        m.host.tick();
+        m.guest.tick();
+        m.broker.pump();
+    }
+}
+
+}  // namespace
+
+TEST(OnlinePresence, AQuietGameIsNotASilentFriend) {
+    for (const GameSetup& setup : {GameSetup{}, Blitz}) {
+        Match m(setup);
+        run(m, 120);  // nobody moves for two minutes: the heartbeats keep both sides heard
+        EXPECT_FALSE(m.host.peer_silent());
+        EXPECT_FALSE(m.guest.peer_silent());
+    }
+}
+
+TEST(OnlinePresence, GuestNoticesWhenTheHostGoesQuietAndWhenItIsBack) {
+    Match m;
+    ASSERT_TRUE(m.play(m.host, "e2e4"));
+    m.broker.disconnect(m.host_link);  // the host's app closed, or its network went
+    run(m, 5);
+    EXPECT_FALSE(m.guest.peer_silent());  // a missed heartbeat or two is just a slow network
+    const int before = m.guest_events.connection;
+    run(m, 15);
+    EXPECT_TRUE(m.guest.peer_silent());
+    EXPECT_EQ(m.guest.connection(), Connection::Connected);  // our own link is fine
+    EXPECT_EQ(m.guest_events.connection, before + 1);        // told once, not every tick
+
+    m.broker.connect(m.host_link);
     m.broker.pump();
-    EXPECT_EQ(m.guest.time_sync().samples, 0);
+    EXPECT_FALSE(m.guest.peer_silent());
+    EXPECT_EQ(m.guest_events.connection, before + 2);
+    EXPECT_TRUE(m.play(m.guest, "e7e5"));
+    m.in_sync();
+}
+
+TEST(OnlinePresence, HostNoticesWhenTheGuestGoesQuietAndWhenItIsBack) {
+    Match m(Blitz);
+    m.broker.disconnect(m.guest_link);  // the phone went into a tunnel
+    run(m, 20);
+    EXPECT_TRUE(m.host.peer_silent());
+    EXPECT_FALSE(m.guest.peer_silent());  // the guest knows it is the one reconnecting
+    EXPECT_EQ(m.guest.connection(), Connection::Reconnecting);
+
+    m.broker.connect(m.guest_link);
+    m.broker.pump();
+    EXPECT_FALSE(m.host.peer_silent());
+}
+
+TEST(OnlinePresence, OwnReconnectStartsTheWaitAfresh) {
+    Match m;
+    m.broker.disconnect(m.guest_link);
+    run(m, 60);
+    m.broker.connect(m.guest_link);  // back after a minute, and so is everyone else
+    run(m, 1);
+    EXPECT_FALSE(m.guest.peer_silent());
+    EXPECT_FALSE(m.host.peer_silent());
+}
+
+TEST(OnlinePresence, NobodyIsMissedBeforeJoiningOrAfterTheEnd) {
+    Match lonely(GameSetup{}, false);
+    lonely.broker.connect(lonely.host_link);  // the guest never opens the link
+    run(lonely, 60);
+    EXPECT_FALSE(lonely.host.peer_silent());  // "waiting for your friend to open the invite" instead
+
+    Match m;
+    m.host.resign();
+    m.broker.pump();
+    m.broker.disconnect(m.host_link);  // a finished game: leaving is fine
+    run(m, 60);
+    EXPECT_FALSE(m.guest.peer_silent());
 }
 
 // ---------------------------------------------------------------------------

@@ -174,12 +174,12 @@ std::string OnlineGame::stateJson() const {
         "{{\"role\":\"{}\",\"connection\":\"{}\",\"setup\":{},\"me\":\"{}\",\"fen\":\"{}\",\"board_fen\":\"{}\","
         "\"moves\":{},\"board_moves\":{},\"delivered\":{},\"white_ms\":{},\"black_ms\":{},\"running\":{},"
         "\"active\":\"{}\",\"result\":\"{}\",\"bad_tag\":{},\"rejected\":{},\"duplicates\":{},\"gaps\":{},"
-        "\"now_ms\":{},\"samples\":{},\"offset_ms\":{},\"delay_ms\":{},\"shift_ms\":{}}}",
+        "\"now_ms\":{},\"samples\":{},\"offset_ms\":{},\"delay_ms\":{},\"shift_ms\":{},\"peer_silent\":{}}}",
         role_ == Role::Host ? "host" : "guest", connection, s.setup() ? "true" : "false",
         s.my_color() == Color::White ? "w" : "b", s.game().position().fen(), game_.game().position().fen(),
         uciList(s.game().moves()), uciList(game_.game().moves()), delivered_, c.white.count(), c.black.count(),
         c.running ? "true" : "false", c.active == Color::White ? "w" : "b", outcomeText(r.outcome), st.bad_tag,
         st.rejected_move, st.duplicates, st.gaps,
         std::chrono::duration_cast<std::chrono::milliseconds>(steady_.now().time_since_epoch()).count(), ts.samples,
-        ts.offset.count(), ts.delay.count(), ts.shift.count());
+        ts.offset.count(), ts.delay.count(), ts.shift.count(), s.peer_silent() ? "true" : "false");
 }

@@ -8,7 +8,9 @@
  *
  * In a timed game the guest probes the host's clock (NTP's four timestamps)
  * and keeps the estimate from the round trip that took least time: the true
- * offset is within half of it. Each host state says when the host read its
+ * offset is within half of it. The probes double as the guest's heartbeat
+ * (untimed games send them too), so each side notices when the other has
+ * gone quiet. Each host state says when the host read its
  * clocks, so the guest runs the active clock from that moment rather than
  * from the state's arrival. Only the display uses it: the host times a move
  * when it receives it.
@@ -32,10 +34,13 @@ constexpr Millis kHelloRetry{2000};  // how often a guest without the setup says
 // messages numbered at or below one it has seen.
 constexpr std::uint64_t kSeqGapAfterRestart = 1'000'000;
 
-// Time probes: a burst after connecting, then a steady trickle.
+// Time probes: a burst after connecting (timed games), then a steady
+// trickle that is also the guest's heartbeat.
 constexpr int kBurstProbes = 5;
 constexpr Millis kBurstInterval{1000};
-constexpr Millis kProbeInterval{10'000};
+constexpr Millis kProbeInterval{5000};
+// Three heartbeats missed: more than a slow network, so the other app is gone.
+constexpr Millis kSilentAfter{15'000};
 constexpr std::size_t kSamplesKept = 8;    // the estimate is the best of these
 constexpr std::size_t kProbesOutstanding = 8;
 constexpr Millis kMaxShift{2000};          // never move a state's clocks back further than this
@@ -83,6 +88,8 @@ struct Session::Impl {
     SessionStats stats;
     std::vector<SessionListener*> listeners;
     std::uint64_t seq = 0;  // of our last message
+    ClockSource::TimePoint heard_at{};  // the other side's last message, or our connect
+    bool silent = false;                // as last told to the listeners
 
     // Host.
     ChessClock clock;
@@ -237,8 +244,9 @@ struct Session::Impl {
     // ---- guest: the host's clock --------------------------------------
 
     bool probe_due() const {
-        if (!setup || !setup->time_control.enabled() || over(end) || connection != Connection::Connected) return false;
-        return source.now() - probe_at >= (burst < kBurstProbes ? kBurstInterval : kProbeInterval);
+        if (!setup || over(end) || connection != Connection::Connected) return false;
+        const bool bursting = setup->time_control.enabled() && burst < kBurstProbes;  // only a clock needs the estimate soon
+        return source.now() - probe_at >= (bursting ? kBurstInterval : kProbeInterval);
     }
 
     void probe() {
@@ -369,8 +377,21 @@ struct Session::Impl {
 
     // ---- both ---------------------------------------------------------
 
+    bool peer_silent() const {
+        const bool joined = role == Role::Host ? guest_heard : setup.has_value();
+        return joined && !over(end) && connection == Connection::Connected && source.now() - heard_at > kSilentAfter;
+    }
+
+    void update_silence() {
+        if (peer_silent() == silent) return;
+        silent = !silent;
+        notify([](SessionListener& l) { l.connection_changed(); });
+    }
+
     void on_connected() {
         connection = Connection::Connected;
+        heard_at = source.now();  // the other side gets as long as after any message
+        silent = false;
         notify([](SessionListener& l) { l.connection_changed(); });
         if (role == Role::Host) {
             send(Hello{count(game)});
@@ -385,6 +406,7 @@ struct Session::Impl {
 
     void on_disconnected() {
         connection = Connection::Reconnecting;
+        silent = false;  // our own link is the news now
         notify([](SessionListener& l) { l.connection_changed(); });
     }
 
@@ -396,6 +418,8 @@ struct Session::Impl {
         }
         if (msg->from == role) return;  // our own, echoed by the broker
         const ClockSource::TimePoint received = source.now();
+        heard_at = received;
+        update_silence();
         if (role == Role::Host) on_guest(msg->payload, received);
         else if (std::holds_alternative<Hello>(msg->payload)) {
             forget_time();             // it may have restarted with a new clock
@@ -501,6 +525,7 @@ void Session::tick() {
     } else if (s.probe_due()) {
         s.probe();
     }
+    s.update_silence();
 }
 
 const Game& Session::game() const { return impl_->game; }
@@ -522,6 +547,7 @@ TimeSync Session::time_sync() const {
     return out;
 }
 
+bool Session::peer_silent() const { return impl_->peer_silent(); }
 bool Session::joined() const { return impl_->role == Role::Host ? impl_->guest_heard : impl_->setup.has_value(); }
 
 void Session::add_listener(SessionListener* l) { impl_->listeners.push_back(l); }

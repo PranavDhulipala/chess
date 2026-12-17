@@ -758,6 +758,7 @@ void MainWindow::refreshStatus() {
         else if (!s.joined()) status_->setText(tr("Waiting for your friend to open the invite link…"));
         else if (s.connection() == online::Connection::Reconnecting) status_->setText(status_->text() + tr(" (reconnecting…)"));
         else if (s.connection() == online::Connection::Connecting) status_->setText(status_->text() + tr(" (connecting…)"));
+        else if (s.peer_silent()) status_->setText(tr("Waiting for your friend to reconnect…"));
     }
     // The result is the one line that says why nothing moves any more: make it stand out.
     const bool over = mode() == Mode::Play && game_->state() == GameState::GameOver && !game_->reviewing();
