@@ -1,0 +1,80 @@
+# The lite browser build (Qt for WebAssembly), published to GitHub Pages:
+# https://pranavdhulipala.github.io/chess/
+# Repository settings: Pages -> Build and deployment -> Source: GitHub Actions.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push replaces a queued one, but a
+# running deployment is allowed to finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # Qt 6.12 for WebAssembly is built with Emscripten 5.0.5: keep them in step.
+  QT_VERSION: 6.12.1
+  EMSDK_VERSION: 5.0.5
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/Qt
+          key: qt-${{ env.QT_VERSION }}-wasm_multithread-qtbase-v1
+
+      # Only qtbase: the app needs Core, Gui, Widgets and Network. The
+      # WebAssembly build also needs the desktop Qt's tools (moc, rcc).
+      - name: Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: |
+          pipx install aqtinstall
+          aqt install-qt linux desktop $QT_VERSION linux_gcc_64 --archives qtbase -O ~/Qt
+          aqt install-qt all_os wasm $QT_VERSION wasm_multithread --archives qtbase -O ~/Qt
+
+      - name: Build
+        run: |
+          ~/Qt/$QT_VERSION/wasm_multithread/bin/qt-cmake -S . -B build/wasm -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$HOME/Qt/$QT_VERSION/gcc_64
+          cmake --build build/wasm -j"$(nproc)"
+
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          cd build/wasm/src/ui
+          cp index.html coi-serviceworker.js qtloader.js Chess.js Chess.wasm ../../../../_site/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

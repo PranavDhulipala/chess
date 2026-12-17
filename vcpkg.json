@@ -1,0 +1,10 @@
+{
+  "name": "chess",
+  "version": "0.2.0",
+  "description": "A chess app and engine in modern C++",
+  "builtin-baseline": "917aa2532a5b0cbdd369000f884c62a74c41b683",
+  "dependencies": [
+    "gtest",
+    "benchmark"
+  ]
+}

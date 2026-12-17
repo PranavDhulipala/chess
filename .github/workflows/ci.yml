@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# One run per branch at a time: a new push cancels the previous run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Every platform: build everything that has its dependencies, run every test.
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (MSVC)
+            os: windows-latest
+            preset: vs2022
+            build: release
+            test: release
+          - name: Ubuntu 24.04 (GCC 14)
+            os: ubuntu-24.04
+            preset: linux-gcc
+            build: linux-gcc
+            test: linux-gcc
+          - name: Ubuntu 24.04 (Clang 19)
+            os: ubuntu-24.04
+            preset: linux-clang
+            build: linux-clang
+            test: linux-clang
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.build }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.test }} --timeout 300
+
+  # AddressSanitizer + UBSan, and ThreadSanitizer, over the whole test suite.
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [linux-gcc-asan, linux-gcc-tsan]
+    name: Sanitizers (${{ matrix.preset }})
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+      # TSan needs a smaller ASLR range on recent kernels ("unexpected memory mapping").
+      - name: Reduce ASLR entropy for TSan
+        if: matrix.preset == 'linux-gcc-tsan'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --timeout 600
+
+  # Line coverage of the test suite, as an HTML report you can download.
+  coverage:
+    name: Coverage (gcov + gcovr)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 gcovr
+      - name: Configure
+        run: cmake --preset linux-gcc-coverage
+      - name: Build
+        run: cmake --build --preset linux-gcc-coverage
+      - name: Test
+        run: ctest --preset linux-gcc-coverage --timeout 600
+      - name: Report
+        run: |
+          mkdir -p coverage
+          gcovr --gcov-executable gcov-14 --root . --filter 'src/' --filter 'include/' --exclude 'src/ui/' --exclude 'include/ui/' \
+                --html-details coverage/index.html --xml coverage/coverage.xml --print-summary \
+                build/linux-gcc-coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+
+  # clang-tidy on every file (warnings are errors, see .clang-tidy) and a
+  # clang-format check of the files kept formatted.
+  static-analysis:
+    name: Static analysis (clang-tidy, clang-format)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 clang-tidy-19 clang-format-18
+      - name: clang-format
+        run: |
+          clang-format-18 --dry-run --Werror \
+            include/core/validate.hpp src/core/validate.cpp \
+            tests/core/perft_suite_tests.cpp tests/core/property_tests.cpp tests/core/robustness_tests.cpp \
+            tests/engine/mock_engine_tests.cpp tests/core/golden_tests.cpp tests/core/golden.hpp
+      - name: Configure (clang-tidy runs during the build)
+        run: cmake --preset linux-clang-tidy -DCHESS_CLANG_TIDY_EXE=/usr/bin/clang-tidy-19
+      - name: Build
+        run: cmake --build --preset linux-clang-tidy
