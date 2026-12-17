@@ -4,18 +4,36 @@
  *
  * The desktop main (main.cpp) looks for Stockfish and starts it as a child
  * process; a browser can't, so here our engine is the opponent, the coach
- * and the analyst. No command-line flags: a web page has none.
+ * and the analyst. No command-line flags: a web page has none; the page's
+ * address stands in for the online ones (#join=, ?broker=, ?test=1).
  */
 
 #include <QApplication>
 #include <QFont>
+#include <QUrl>
+#include <QUrlQuery>
+
+#include <emscripten/bind.h>
+#include <emscripten/val.h>
 
 #include <memory>
+#include <string>
 
+#include "online/invite.hpp"
 #include "search/own_engine.hpp"
 #include "ui/main_window.hpp"
 
 namespace {
+
+MainWindow* the_window = nullptr;
+bool test_hooks = false;  // ?test=1: the end-to-end test drives the page
+
+// The test hooks, called from JavaScript on the GUI thread (Module.chessTest*).
+std::string testState() { return test_hooks && the_window ? the_window->onlineStateJson() : "{}"; }
+void testDrop() {
+    if (test_hooks && the_window) the_window->dropOnlineForTest();
+}
+bool testPlay(std::string uci) { return test_hooks && the_window && the_window->playUci(uci); }
 
 // Our engine as coach or analyst: full strength, PeSTO, as on the desktop
 // without Stockfish. Two threads: the browser gives each its own worker.
@@ -26,6 +44,12 @@ std::unique_ptr<chess::IEngine> ownStandIn() {
 }
 
 }  // namespace
+
+EMSCRIPTEN_BINDINGS(chess_test_hooks) {
+    emscripten::function("chessTestState", &testState);
+    emscripten::function("chessTestDrop", &testDrop);
+    emscripten::function("chessTestPlay", &testPlay);
+}
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
@@ -44,6 +68,17 @@ int main(int argc, char* argv[]) {
     // On WebAssembly exec() hands control to the browser without unwinding
     // main(), so the window on the stack lives on, as on the desktop.
     MainWindow window(std::move(engines));
+    the_window = &window;
     window.showFullScreen();  // fill the page, below its one-line header
+
+    // Online: invite links point back at this page; ?broker= picks another
+    // broker; a #join= fragment (the secret never reaches a server) joins.
+    const emscripten::val location = emscripten::val::global("location");
+    const QUrl page(QString::fromStdString(location["href"].as<std::string>()));
+    const QUrlQuery query(page);
+    test_hooks = query.queryItemValue("test") == "1";
+    window.setOnlineEndpoints(QUrl(query.queryItemValue("broker", QUrl::FullyDecoded)),
+                              page.adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString());
+    if (const auto invite = chess::online::parse_invite(page.fragment().toStdString())) window.joinOnline(*invite);
     return QApplication::exec();
 }

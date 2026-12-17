@@ -71,6 +71,11 @@ void ScriptRunner::step() {
         w_.rankMoves(script_.good_moves);
         script_.rank = false;
     }
+    if (script_.board_only) {
+        w_.board_only_->setChecked(true);
+        script_.board_only = false;
+        return;  // let the layout settle before the picture
+    }
     if (script_.tab >= 0) {
         w_.tabs_->setCurrentIndex(script_.tab);
         script_.tab = -1;

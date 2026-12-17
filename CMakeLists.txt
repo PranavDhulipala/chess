@@ -109,6 +109,7 @@ add_library(chess_app
 target_link_libraries(chess_app PUBLIC chess_engine)
 
 add_subdirectory(src/llm)     # strategies in words: planner, judge, commentator (no Qt)
+add_subdirectory(src/online)  # playing a friend: invite, signed messages, the session (no Qt)
 
 # Our own engine (chess_search, chess_own_engine).
 add_subdirectory(src/search)
@@ -123,11 +124,15 @@ add_subdirectory(src/vision)
 # The Qt 6 desktop app
 # ---------------------------------------------------------------------------
 if(CHESS_BUILD_APP)
-    find_package(Qt6 6.4 QUIET COMPONENTS Widgets Network)
+    find_package(Qt6 6.4 QUIET COMPONENTS Widgets Network WebSockets)
     if(NOT Qt6_FOUND)
-        message(WARNING "Qt 6 not found: skipping the desktop app. "
+        message(WARNING "Qt 6 (Widgets, Network, WebSockets) not found: skipping the desktop app. "
                         "Set CMAKE_PREFIX_PATH to your Qt install, or -DCHESS_BUILD_APP=OFF.")
     else()
+        # Online play's transport: MQTT-C (C, vendored) over Qt WebSockets.
+        enable_language(C)
+        add_subdirectory(third_party/mqtt-c)
+        add_subdirectory(src/net)
         add_subdirectory(src/ui)
     endif()
 endif()

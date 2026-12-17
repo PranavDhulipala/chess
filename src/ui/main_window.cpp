@@ -12,6 +12,8 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QScrollArea>
@@ -28,9 +30,12 @@
 
 #include "app/game_file.hpp"
 #include "app/levels.hpp"
+#include "core/notation.hpp"
 #include "ui/board_widget.hpp"
 #include "ui/eval_bar.hpp"
 #include "ui/new_game_dialog.hpp"
+#include "ui/online_dialog.hpp"
+#include "ui/online_game.hpp"
 #include "ui/plan_panel.hpp"
 #include "ui/play_panel.hpp"
 #include "ui/position_editor.hpp"
@@ -92,12 +97,14 @@ MainWindow::MainWindow(Engines engines, QWidget* parent)
     clock_timer_ = new QTimer(this);
     connect(clock_timer_, &QTimer::timeout, this, [this] {
         game_->tick();
+        if (online_) online_->tick();
         refreshClocks();
     });
     clock_timer_->start(100);
 
     if (const auto geometry = store_.qsettings().value("window/geometry").toByteArray(); !geometry.isEmpty()) restoreGeometry(geometry);
     applySettings();
+    applyBoardOnly();
     newGame();
 }
 
@@ -167,6 +174,13 @@ void MainWindow::buildMenus() {
     act_hint_ = gameMenu->addAction(tr("&Hint"), QKeySequence(Qt::Key_H), this, [this] {
         if (mode() == Mode::Play) rankMoves(true);
     });
+    gameMenu->addAction(tr("Play a &friend online…"), this, &MainWindow::openOnlineDialog);
+    act_copy_invite_ = gameMenu->addAction(tr("&Copy invite link"), this, [this] {
+        if (online_) QGuiApplication::clipboard()->setText(qs(online::invite_link(online_->invite(), invite_page_.isEmpty()
+                                                                                       ? online::DefaultPageUrl
+                                                                                       : invite_page_.toStdString())));
+    });
+    act_copy_invite_->setEnabled(false);
     gameMenu->addAction(tr("&Switch sides"), QKeySequence(Qt::Key_S), this, &MainWindow::switchSides);
     gameMenu->addAction(tr("Engine plays &White (on/off)"), QKeySequence(Qt::Key_W), this, [this] { play_->toggleEnginePlays(Color::White); });
     gameMenu->addAction(tr("Engine plays &Black (on/off)"), QKeySequence(Qt::Key_B), this, [this] { play_->toggleEnginePlays(Color::Black); });
@@ -183,6 +197,15 @@ void MainWindow::buildMenus() {
     gameMenu->addAction(tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
+    board_only_ = view->addAction(tr("&Board only"));
+    board_only_->setCheckable(true);
+    board_only_->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F));  // F flips the board
+    board_only_->setChecked(store_.qsettings().value("view/board_only", false).toBool());
+    connect(board_only_, &QAction::toggled, this, [this](bool on) {
+        if (!scripted_) store_.qsettings().setValue("view/board_only", on);
+        applyBoardOnly();
+    });
+    view->addSeparator();
     QMenu* themes = view->addMenu(tr("Board &theme"));
     auto* group = new QActionGroup(this);
     for (std::string_view name : board_themes()) {
@@ -258,6 +281,14 @@ void MainWindow::buildTabs() {
     editor_ = new PositionEditor;
     tabs_->addTab(scrolling(editor_), tr("Position editor"));
     tabs_->setMinimumWidth(400);
+}
+
+// Board only: the board, its clocks and the status line fill the window;
+// the tabs and the evaluation bar step aside until switched back (Shift+F).
+void MainWindow::applyBoardOnly() {
+    const bool on = board_only_->isChecked();
+    tabs_->setVisible(!on);
+    eval_bar_->setVisible(!on && !online_);  // no evaluation against a person
 }
 
 void MainWindow::resizeEvent(QResizeEvent* event) {
@@ -349,6 +380,7 @@ MainWindow::~MainWindow() {
     // Stop the engines (joining their threads) first: after this no engine
     // thread can call into the controllers, so they can go safely.
     player_.set_target(nullptr);
+    online_.reset();  // it holds the controller: before game_
     engines_.player.reset();
     engines_.coach.reset();
     engines_.analyst.reset();
@@ -379,7 +411,7 @@ void MainWindow::onBoardMove(Move m) {
     switch (mode()) {
         case Mode::Play:
             if (review_->tryMove(m)) return;  // a retry in the game review
-            if (play_->showingLive()) game_->play(m);
+            if (play_->showingLive() && game_->play(m) && online_) online_->localMoved();
             return;
         case Mode::Editor: return;
     }
@@ -403,6 +435,9 @@ void MainWindow::applySettings() {
     GameSettings gs = game_->settings();
     gs.level = std::clamp(options_.level - 1, 0, static_cast<int>(levels().size()) - 1);
     gs.time_control = options_.time.value_or(TimeControl{});
+    gs.coach = !online_;
+    gs.min_engine_delay = online_ ? Millis{0} : GameSettings{}.min_engine_delay;
+    if (online_) gs.time_control = {};  // the host keeps the time (online::Session)
     game_->set_settings(gs);
     refreshOpponentInfo();
     board_->setTheme(ui::boardTheme(qs(settings_.theme)));
@@ -453,6 +488,7 @@ void MainWindow::startGame(const Position& start, Color me) {
 }
 
 void MainWindow::beginGame(const Position& start, Color me) {
+    leaveOnline();
     applySettings();
     player_.set_target(localOpponent());
     if (own_ && player_.target() == own_.get()) own_->new_game();
@@ -487,6 +523,7 @@ IEngine* MainWindow::localOpponent() {
 }
 
 QString MainWindow::opponentName() const {
+    if (online_) return tr("Your friend");
     if (own_ && player_.target() == own_.get()) return tr("Chess engine");
     return tr("Stockfish");
 }
@@ -529,19 +566,23 @@ void MainWindow::togglePause() {
 
 void MainWindow::resignGame() {
     if (scripted_) {
-        game_->resign();
+        if (online_) online_->resign();
+        else game_->resign();
         return;
     }
     // open(), not exec(): the browser build can't block in a nested event loop.
     auto* box = new QMessageBox(QMessageBox::Question, tr("Resign"), tr("Resign this game?"), QMessageBox::Yes | QMessageBox::No, this);
     box->setAttribute(Qt::WA_DeleteOnClose);
     connect(box, &QMessageBox::finished, this, [this](int answer) {
-        if (answer == QMessageBox::Yes) game_->resign();
+        if (answer != QMessageBox::Yes) return;
+        if (online_) online_->resign();
+        else game_->resign();
     });
     box->open();
 }
 
 void MainWindow::rankMoves(bool good_only) {
+    if (online_) return;  // no help against a person
     const Position& pos = play_->shownPosition();
     ranking_->rank(pos, good_only, engines_.coach_name);
 }
@@ -672,6 +713,7 @@ void MainWindow::refreshBoard() {
 }
 
 void MainWindow::refreshEval() {
+    if (online_) return;  // hidden: no evaluation against a person
     if (mode() == Mode::Editor) {
         eval_bar_->setScore(std::nullopt);
         return;
@@ -709,6 +751,13 @@ void MainWindow::refreshStatus() {
         case Mode::Editor: status_->setText(tr("Editing a position.")); break;
         case Mode::Play: status_->setText(play_->status(opponentName())); break;
     }
+    if (mode() == Mode::Play && online_) {
+        const online::Session& s = online_->session();
+        if (!s.setup()) status_->setText(tr("Joining your friend's game…"));
+        else if (!s.joined()) status_->setText(tr("Waiting for your friend to open the invite link…"));
+        else if (s.connection() == online::Connection::Reconnecting) status_->setText(status_->text() + tr(" (reconnecting…)"));
+        else if (s.connection() == online::Connection::Connecting) status_->setText(status_->text() + tr(" (connecting…)"));
+    }
     // The result is the one line that says why nothing moves any more: make it stand out.
     const bool over = mode() == Mode::Play && game_->state() == GameState::GameOver && !game_->reviewing();
     status_->setStyleSheet(over ? "QLabel { background: #8e44ad; color: white; font-weight: bold; border-radius: 4px; padding: 4px; }"
@@ -716,22 +765,117 @@ void MainWindow::refreshStatus() {
 }
 
 void MainWindow::refreshClocks() {
+    // Online, the host keeps the time (the session); otherwise the controller's clock.
     const ChessClock& c = game_->clock();
-    const bool show = mode() == Mode::Play && c.enabled();
+    const std::optional<online::GameSetup> setup = online_ ? online_->session().setup() : std::nullopt;
+    const online::ClockState oc = online_ ? online_->session().clocks() : online::ClockState{};
+    const bool show = mode() == Mode::Play && (online_ ? setup && setup->time_control.enabled() : c.enabled());
     clock_top_->setVisible(show);
     clock_bottom_->setVisible(show);
     if (!show) return;
+    const auto remaining = [&](Color side) { return online_ ? (side == Color::White ? oc.white : oc.black) : c.remaining(side); };
+    const auto running = [&](Color side) { return online_ ? oc.running && oc.active == side : c.running() && c.active() == side; };
     const Color bottom = flipped_ ? Color::Black : Color::White;
     const auto paint = [&](QLabel* label, Color side) {
-        const bool active = c.running() && c.active() == side;
-        const bool low = c.remaining(side) < std::chrono::seconds(20);
-        label->setText(QStringLiteral("%1  %2").arg(side == Color::White ? QStringLiteral("♔") : QStringLiteral("♚"), qs(format_clock(c.remaining(side)))));
+        const bool active = running(side);
+        const bool low = remaining(side) < std::chrono::seconds(20);
+        label->setText(QStringLiteral("%1  %2").arg(side == Color::White ? QStringLiteral("♔") : QStringLiteral("♚"), qs(format_clock(remaining(side)))));
         const QString background = active ? (low ? QStringLiteral("#c62828") : QStringLiteral("#2e3b2e")) : QStringLiteral("#e8e8e8");
         const QString foreground = active ? QStringLiteral("white") : QStringLiteral("#333");
         label->setStyleSheet(QStringLiteral("padding: 2px 10px; border-radius: 4px; background: %1; color: %2;").arg(background, foreground));
     };
     paint(clock_bottom_, bottom);
     paint(clock_top_, ~bottom);
+}
+
+// ============================================================================
+// Online: a game against a friend (OnlineGame keeps the session)
+// ============================================================================
+
+void MainWindow::setOnlineEndpoints(const QUrl& broker, const QString& page) {
+    broker_ = broker;
+    invite_page_ = page;
+}
+
+void MainWindow::openOnlineDialog() {
+    auto* dialog = new OnlineDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &OnlineDialog::hostRequested, this, [this, dialog](online::GameSetup setup) {
+        dialog->showInvite(hostOnline(setup));
+    });
+    connect(dialog, &OnlineDialog::joinRequested, this, &MainWindow::joinOnline);
+    dialog->open();
+}
+
+QString MainWindow::hostOnline(const online::GameSetup& setup) {
+    leaveOnline();
+    const online::Invite invite = online::make_invite();
+    online_ = std::make_unique<OnlineGame>(online::Role::Host, invite, broker_.isEmpty() ? QUrl(net::MqttTransport::kDefaultBroker) : broker_,
+                                           *game_, this);
+    connect(online_.get(), &OnlineGame::ready, this, &MainWindow::beginOnlineGame);
+    connect(online_.get(), &OnlineGame::changed, this, [this] {
+        refreshClocks();
+        refreshStatus();
+        refreshControls();
+    });
+    online_->start(setup);
+    return qs(online::invite_link(invite, invite_page_.isEmpty() ? online::DefaultPageUrl : invite_page_.toStdString()));
+}
+
+void MainWindow::joinOnline(const online::Invite& invite) {
+    leaveOnline();
+    online_ = std::make_unique<OnlineGame>(online::Role::Guest, invite, broker_.isEmpty() ? QUrl(net::MqttTransport::kDefaultBroker) : broker_,
+                                           *game_, this);
+    connect(online_.get(), &OnlineGame::ready, this, &MainWindow::beginOnlineGame);
+    connect(online_.get(), &OnlineGame::changed, this, [this] {
+        refreshClocks();
+        refreshStatus();
+        refreshControls();
+    });
+    play_->setSummary(tr("<b>Joining your friend's game…</b>"));
+    online_->start();
+    refreshStatus();
+}
+
+void MainWindow::beginOnlineGame(Color me) {
+    applySettings();  // online rules: no coach, no engine delay, the host's clocks
+    player_.set_target(&online_->opponent());
+    play_->setOnline(true);
+    plan_->setOnline(true);
+    applyBoardOnly();
+    const online::GameSetup setup = online_->session().setup().value_or(online::GameSetup{});
+    const QString time = setup.time_control.enabled() ? qs(format_time_control(setup.time_control)) : tr("untimed");
+    play_->setSummary(tr("<b>Online: you play %1 against your friend (%2)</b>").arg(colorName(me), time));
+    play_->setOpponentInfo(online_->role() == online::Role::Host ? tr("You invited them: Game > Copy invite link to send it again.")
+                                                                 : tr("You joined their game."));
+    act_copy_invite_->setEnabled(online_->role() == online::Role::Host);
+    resetView(Position::start(), me, 0);
+    setCoach(QString());
+    if (tabs_->currentIndex() != 0) tabs_->setCurrentIndex(0);
+    game_->new_game(Position::start(), me);
+}
+
+void MainWindow::leaveOnline() {
+    if (!online_) return;
+    player_.set_target(nullptr);  // cancels the controller's wait for the friend
+    online_.reset();
+    play_->setOnline(false);
+    plan_->setOnline(false);
+    act_copy_invite_->setEnabled(false);
+    applyBoardOnly();
+}
+
+std::string MainWindow::onlineStateJson() const { return online_ ? online_->stateJson() : "{}"; }
+
+void MainWindow::dropOnlineForTest() {
+    if (online_) online_->dropConnectionForTest();
+}
+
+bool MainWindow::playUci(const std::string& uci) {
+    const auto m = parse_uci(game_->game().position(), uci);
+    if (!m || mode() != Mode::Play || !game_->play(*m)) return false;
+    if (online_) online_->localMoved();
+    return true;
 }
 
 // ============================================================================

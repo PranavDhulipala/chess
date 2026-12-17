@@ -21,6 +21,11 @@ the Chess engine, no install. See [Browser build](#browser-build).
   "only rooks and bishops", Black: "only the queen and knights"). The
   box shows the progress and what the plan costs, and comments on how it is
   going. Voice input through whisper.cpp.
+- **Play a friend online** (Game > Play a friend online…): pick a colour and
+  a time control, send the invite link; your friend opens it in the browser
+  or pastes it into the app. Moves are numbered and signed with a secret
+  that only the link carries; a dropped connection catches up on reconnect,
+  and the host's app keeps both clocks. No coach, hints or take-backs.
 - **Position editor**, with Play from here.
 - **Position from a screenshot**: paste (Ctrl+V) or drop a screenshot of a
   2D board (lichess, chess.com, this app) on the Position editor. It finds
@@ -62,6 +67,8 @@ platform   child processes and pipes (Windows and POSIX)
 app        game logic without Qt: GameController, coach, plans, strategies, clocks, PGN files
 llm        strategies in words: planner, judge, commentary
 ui         the Qt 6 app; main.cpp lists the --screenshot flags
+online     play a friend without Qt: invite links, signed messages, numbered moves, the host's clocks
+net        online play's transport: MQTT (MQTT-C) over Qt WebSockets
 search     our engine: search, evaluation, transposition table (+ the bundled NNUE network)
 nnue       NNUE evaluation: scalar, AVX2, CUDA; train/ the trainer, nnue_train (CPU and CUDA)
 vision     screenshot to position: board finder, square classifier (+ its weights), vision_train
@@ -115,6 +122,16 @@ environment variable. Without Stockfish, the Chess engine plays and coaches.
 
 Google Benchmark and CUDA are used when installed.
 
+**Online play** speaks MQTT through
+[MQTT-C](https://github.com/LiamBindle/MQTT-C) (MIT, vendored in
+`third_party/mqtt-c`) over Qt WebSockets (`aqt install-qt ... -m qtwebsockets`,
+or `qt6-websockets-dev`); the app needs it, the libraries and their tests don't.
+The relay is EMQX's free public broker (`wss://broker.emqx.io:8084/mqtt`;
+`--broker` on the desktop, `?broker=` in the browser picks another). Anyone
+can read a public broker's messages: the secret keeps others from moving
+for you, it doesn't hide the game. The host's app is the source of truth: if
+it closes, the game is over.
+
 **Headless smoke test.** The app can screenshot itself without a display:
 
 ```bash
@@ -145,7 +162,7 @@ for its tools:
 git clone https://github.com/emscripten-core/emsdk.git ~/.local/src/emsdk
 ~/.local/src/emsdk/emsdk install 5.0.5 && ~/.local/src/emsdk/emsdk activate 5.0.5
 source ~/.local/src/emsdk/emsdk_env.sh
-aqt install-qt all_os wasm 6.12.1 wasm_multithread -O ~/Qt   # pip install aqtinstall
+aqt install-qt all_os wasm 6.12.1 wasm_multithread -m qtwebsockets -O ~/Qt   # pip install aqtinstall
 ~/Qt/6.12.1/wasm_multithread/bin/qt-cmake -S . -B build/wasm -G "Unix Makefiles" \
       -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=$HOME/Qt/6.12.1/gcc_64
 cmake --build build/wasm -j$(nproc)

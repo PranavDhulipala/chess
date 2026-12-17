@@ -46,6 +46,7 @@ struct Script {
     QString side;                  // "white", "black", "random"
     QString time;                  // "3+2", or "-" for untimed
     bool new_game_dialog = false;  // open the New game dialog
+    bool board_only = false;       // View > Board only
     QString paste_image;           // a picture file read into the Position editor, as Paste image does
     QString screenshot;            // where to save the picture (PNG)
 };

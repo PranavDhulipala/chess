@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <initializer_list>
 
 #include "ui/move_list_model.hpp"
 #include "ui/move_list_view.hpp"
@@ -87,7 +88,8 @@ PlayPanel::PlayPanel(GameController& game, bool grade_moves, QWidget* plan_box, 
     layout->addLayout(buildSides());
     layout->addWidget(review_box);
     layout->addWidget(plan_box);
-    layout->addWidget(buildCoachBox(grade_moves));
+    QWidget* coach_box = buildCoachBox(grade_moves);
+    layout->addWidget(coach_box);
 
     move_model_ = new MoveListModel(this);
     move_model_->setShowGrades(grade_moves);
@@ -102,6 +104,13 @@ PlayPanel::PlayPanel(GameController& game, bool grade_moves, QWidget* plan_box, 
     layout->addWidget(ranking.button());
     layout->addWidget(ranking.info());
     layout->addWidget(ranking.list(), 3);
+    for (QWidget* w : std::initializer_list<QWidget*>{coach_box, ranking.button(), ranking.info(), ranking.list()}) offline_only_.push_back(w);
+}
+
+void PlayPanel::setOnline(bool online) {
+    online_ = online;
+    for (QWidget* w : offline_only_) w->setVisible(!online);
+    refreshControls(true);
 }
 
 QLayout* PlayPanel::buildGameButtons() {
@@ -125,6 +134,8 @@ QLayout* PlayPanel::buildGameButtons() {
     buttons->addWidget(draw_, 1, 2);
     buttons->addWidget(resign_, 1, 3);
     buttons->addWidget(switch_, 2, 0, 1, 4);
+    // Against a person online: no help, no take-backs, no pausing their clock.
+    for (QWidget* w : std::initializer_list<QWidget*>{rematch, take_back_, redo_, hint_, pause_, draw_, switch_}) offline_only_.push_back(w);
     take_back_->setToolTip(tr("Take back your last move (Ctrl+Z)"));
     redo_->setToolTip(tr("Replay a move you took back (Ctrl+Y)"));
     hint_->setToolTip(tr("Arrows for every good move here, best in green; play whichever you like (H)"));
@@ -146,13 +157,15 @@ QLayout* PlayPanel::buildGameButtons() {
 // whenever you want the engine to take that side over and show where it leads.
 QLayout* PlayPanel::buildSides() {
     auto* sides = new QHBoxLayout;
-    sides->addWidget(new QLabel(tr("Engine plays:")));
+    auto* label = new QLabel(tr("Engine plays:"));
+    sides->addWidget(label);
     engine_white_ = new QCheckBox(tr("White"));
     engine_black_ = new QCheckBox(tr("Black"));
     engine_white_->setToolTip(tr("Tick: the engine moves for White. Untick: you do (W)"));
     engine_black_->setToolTip(tr("Tick: the engine moves for Black. Untick: you do (B)"));
     sides->addWidget(engine_white_);
     sides->addWidget(engine_black_);
+    for (QWidget* w : std::initializer_list<QWidget*>{label, engine_white_, engine_black_}) offline_only_.push_back(w);
     sides->addStretch(1);
     connect(engine_white_, &QCheckBox::toggled, this, [this](bool on) { emit enginePlaysChanged(Color::White, on); });
     connect(engine_black_, &QCheckBox::toggled, this, [this](bool on) { emit enginePlaysChanged(Color::Black, on); });
@@ -264,6 +277,8 @@ void PlayPanel::refreshControls(bool play) {
     resign_->setEnabled(play && live);
     pause_->setEnabled(play && live);
     pause_->setText(game_.paused() ? tr("Resume") : tr("Pause"));
+    if (online_)  // hidden, and off for the Game menu and the shortcuts too
+        for (QWidget* w : std::initializer_list<QWidget*>{take_back_, redo_, hint_, pause_, draw_, switch_, engine_white_, engine_black_}) w->setEnabled(false);
     const int idx = shownIndex();
     const int last = static_cast<int>(game_.game().positions().size()) - 1;
     nav_first_->setEnabled(idx > 0);

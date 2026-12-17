@@ -68,6 +68,11 @@ public:
 
     /** @brief Redraws the lists, both sides' plans, where they stand, and the next step. */
     void refresh();
+    /**
+     * @brief Hides the panel for a game against a person: plans steer the engine.
+     * @param online True while an online game is on.
+     */
+    void setOnline(bool online);
     /** @brief Enables the buttons for the game's state; `usable` is false while the Play tab isn't open. */
     void refreshControls(bool usable);
     /**
@@ -165,6 +170,7 @@ private:
     bool paused_for_plan_ = false;       // we paused the game while planning
     bool planning_ = false;
     bool usable_ = true;        // the last refreshControls(usable)
+    bool online_ = false;
     QString shown_lists_;       // what rebuildLists() last drew
     std::size_t plan_ply_ = 0;  // the moves played when Plan was clicked
     bool commenting_ = false;

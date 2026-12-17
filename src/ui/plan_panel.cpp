@@ -377,8 +377,13 @@ void PlanPanel::refresh() {
     plan_info_->setVisible(!lines.isEmpty());
     refreshControls(usable_);
 #ifndef CHESS_WEB
-    setVisible(game_.state() != GameState::GameOver);  // a plan is for a game in progress: the review takes over
+    setVisible(!online_ && game_.state() != GameState::GameOver);  // a plan is for a game in progress: the review takes over
 #endif
+}
+
+void PlanPanel::setOnline(bool online) {
+    online_ = online;
+    refresh();
 }
 
 // Only the next step, a legal move. A goal is a square the AI picked, not a

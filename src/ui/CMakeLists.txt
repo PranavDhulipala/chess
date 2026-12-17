@@ -15,6 +15,8 @@ qt_add_library(chess_ui STATIC
     ${_ui}/move_list_view.hpp
     move_ranking.cpp ${_ui}/move_ranking.hpp
     new_game_dialog.cpp ${_ui}/new_game_dialog.hpp
+    online_dialog.cpp ${_ui}/online_dialog.hpp
+    online_game.cpp ${_ui}/online_game.hpp
     plan_panel.cpp ${_ui}/plan_panel.hpp
     review_panel.cpp ${_ui}/review_panel.hpp
     play_panel.cpp ${_ui}/play_panel.hpp
@@ -26,7 +28,7 @@ qt_add_library(chess_ui STATIC
     ${_ui}/ollama_model.hpp
     ${_ui}/voice_input.hpp
 )
-target_link_libraries(chess_ui PUBLIC chess_app chess_llm chess_own_engine chess_vision Qt6::Widgets Qt6::Network)
+target_link_libraries(chess_ui PUBLIC chess_app chess_llm chess_online chess_net chess_own_engine chess_vision Qt6::Widgets Qt6::Network)
 if(CHESS_WEB)
     # The browser has no Ollama server and can't record with child
     # processes: stand-ins, and the Plan box hides strategies in words.

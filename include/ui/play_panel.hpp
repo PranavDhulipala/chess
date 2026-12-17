@@ -27,6 +27,7 @@
 #include <QWidget>
 
 #include <cstddef>
+#include <vector>
 
 #include "app/game_controller.hpp"
 
@@ -77,6 +78,12 @@ public:
     void showFeedback(std::size_t ply);
     /** @brief Enables the buttons for the game's state; `play` is false while the Play tab isn't open. */
     void refreshControls(bool play);
+    /**
+     * @brief Online against a person: hides and disables everything that
+     *        helps one side (coach, hints, plans, ranking, take back, pause, draw, engine sides).
+     * @param online On or off.
+     */
+    void setOnline(bool online);
     /** @brief Toggles the Engine plays box of `side` (the W and B keys), if it is enabled. */
     void toggleEnginePlays(chess::Color side);
 
@@ -168,6 +175,8 @@ private:
     QCheckBox* engine_white_ = nullptr;  // who plays each side: tick = the engine, untick = you
     QCheckBox* engine_black_ = nullptr;
     QCheckBox* coach_on_ = nullptr;
+    std::vector<QWidget*> offline_only_;  // hidden in an online game
+    bool online_ = false;
     QLabel* coach_ = nullptr;
     MoveListModel* move_model_ = nullptr;
     QListView* moves_ = nullptr;

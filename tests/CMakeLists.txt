@@ -1,5 +1,5 @@
 # Tests: one GoogleTest program per area, each test labelled with its area,
-# so `ctest -L search` runs one area. Labels: core engine app llm search nnue vision ui.
+# so `ctest -L search` runs one area. Labels: core engine app llm online search nnue vision ui.
 
 # GoogleTest: from vcpkg (or any install) if available, otherwise downloaded at configure time.
 find_package(GTest CONFIG QUIET)
@@ -73,6 +73,17 @@ chess_test(app_tests app
 chess_test(llm_tests llm llm/llm_tests.cpp)
 target_link_libraries(llm_tests PRIVATE chess_llm)
 
+# Online play: invites, signed messages and two sessions over an in-memory
+# broker that drops, duplicates, reorders, tampers and replays. Qt Core
+# supplies the HMAC (chess_online itself has no crypto).
+find_package(Qt6 QUIET COMPONENTS Core)
+if(TARGET Qt6::Core)
+    chess_test(online_tests online online/online_tests.cpp)
+    target_link_libraries(online_tests PRIVATE chess_online Qt6::Core)
+else()
+    message(STATUS "Qt6 Core not found: skipping online_tests")
+endif()
+
 chess_test(search_tests search search/search_tests.cpp search/search_nnue_tests.cpp)
 target_link_libraries(search_tests PRIVATE chess_own_engine)
 
@@ -120,6 +131,13 @@ if(TARGET chess_ui)
     else()
         message(STATUS "Qt6 Test not found: skipping ui_tests")
     endif()
+endif()
+
+# The online game's transport against the real public MQTT broker (EMQX);
+# each test skips itself when the broker can't be reached.
+if(TARGET chess_net)
+    chess_test(net_tests net TIMEOUT 90 net/net_tests.cpp)
+    target_link_libraries(net_tests PRIVATE chess_net)
 endif()
 
 # Microbenchmarks (Google Benchmark, optional: skipped if it isn't installed).

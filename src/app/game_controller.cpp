@@ -270,6 +270,7 @@ void GameController::moved() {
     for (auto& st : strategies_)  // taken back to before the strategy was made: forget it
         if (st && st->ply > record_.game.moves().size()) st.reset();
     notify([](GameListener& l) { l.position_changed(); });
+    if (!settings_.coach) return;
     request_analysis(record_.game.position().fen(), settings_.analysis_time);
     request_judgement();
     request_plan_analysis();
@@ -296,6 +297,12 @@ bool GameController::finish_if_over() {
     }
     finish({r.outcome, e});
     return true;
+}
+
+void GameController::end_game(GameEnd end) {
+    if (!started_ || state_ == GameState::GameOver || end.outcome == Outcome::Ongoing) return;
+    abandon_engine_work();
+    finish(end);
 }
 
 void GameController::finish(GameEnd e) {

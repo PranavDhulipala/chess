@@ -101,6 +101,7 @@ struct GameSettings {
     TimeControl time_control{};         // disabled: no clocks
     Millis min_engine_delay{450};       // don't answer instantly: easier to follow
     Millis analysis_time{700};          // coach search time per position
+    bool coach = true;                  // analyse and grade moves (off against a person online)
 };
 
 /**
@@ -280,6 +281,11 @@ public:
      * @param me The side the player plays.
      */
     void resume_game(const Game& game, Color me);
+    /**
+     * @brief Ends the game from outside (an online game's result comes from the host).
+     * @param end The result; ignored if the game is already over or `end` is Ongoing.
+     */
+    void end_game(GameEnd end);
     /**
      * @brief Asks the coach about any position; analysis_ready() tells when
      *        it's in. Cached by FEN: a position is analysed once.

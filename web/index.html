@@ -53,7 +53,8 @@
         return;
       }
       try {
-        await qtLoad({
+        // The instance: the end-to-end test calls its hooks (with ?test=1).
+        window.chessApp = await qtLoad({
           qt: {
             entryFunction: window.chess_entry,
             containerElements: [screen],

@@ -33,6 +33,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QUrl>
 
 #include <memory>
 #include <optional>
@@ -46,6 +47,7 @@
 #include "app/settings.hpp"
 #include "app/switchable_engine.hpp"
 #include "engine/engine.hpp"
+#include "online/session.hpp"
 #include "search/own_engine.hpp"
 #include "ui/qt_executor.hpp"
 #include "ui/qt_settings_store.hpp"
@@ -63,6 +65,7 @@ class ReviewPanel;
 class PlayPanel;
 class PositionEditor;
 class MoveRanking;
+class OnlineGame;
 struct Script;
 
 /**
@@ -106,6 +109,34 @@ public:
      */
     void setOpponent(const QString& opponent);
 
+    /**
+     * @brief Where online games meet and what invite links point at.
+     * @param broker The MQTT broker's WebSocket URL; empty keeps the default (EMQX's public broker).
+     * @param page The page invite links open; empty keeps the default (the GitHub Pages build).
+     */
+    void setOnlineEndpoints(const QUrl& broker, const QString& page);
+    /**
+     * @brief Hosts an online game: it starts on the board at once.
+     * @param setup Colours and time control.
+     * @return The invite link to send.
+     */
+    QString hostOnline(const chess::online::GameSetup& setup);
+    /**
+     * @brief Joins a friend's online game; it appears once the host answers.
+     * @param invite From the link the friend sent.
+     */
+    void joinOnline(const chess::online::Invite& invite);
+    /** @brief Test hook: the online game's state as JSON ("{}" if none). */
+    std::string onlineStateJson() const;
+    /** @brief Test hook: drops the online game's WebSocket as a network failure would. */
+    void dropOnlineForTest();
+    /**
+     * @brief Test hook: plays a move as if dragged on the board.
+     * @param uci The move ("e2e4").
+     * @return False if it isn't legal or not the player's turn.
+     */
+    bool playUci(const std::string& uci);
+
 protected:
     /** @brief Lays the board and the tabs out side by side, or one above the other when the window is taller than wide (a phone). */
     void resizeEvent(QResizeEvent* event) override;
@@ -133,6 +164,14 @@ private:
 
     // --- building the window
     /** @brief Builds the left column: a clock, the eval bar and board, the other clock, the status line. */
+    /** @brief Opens Play a friend. */
+    void openOnlineDialog();
+    /** @brief The online game is known: show it on the board, with the online rules. */
+    void beginOnlineGame(chess::Color me);
+    /** @brief Leaves the online game, if any (a new game against the engine replaces it). */
+    void leaveOnline();
+    /** @brief Shows or hides the tabs and the evaluation bar, as View > Board only says. */
+    void applyBoardOnly();
     QWidget* buildBoardColumn();
     /** @brief The Game, View and Engine menus. Built before the tabs, whose buttons the Game menu mirrors. */
     void buildMenus();
@@ -249,6 +288,9 @@ private:
     std::pair<int, bool> own_config_{0, false};  // threads, NNUE of own_
     std::string own_description_;
     std::unique_ptr<chess::GameController> game_;
+    std::unique_ptr<OnlineGame> online_;  // a game against a friend, while one is on
+    QUrl broker_;                         // empty: MqttTransport's default
+    QString invite_page_;                 // empty: online::DefaultPageUrl
 
     // What the board shows (presentation, not game logic)
     bool flipped_ = false;
@@ -263,6 +305,7 @@ private:
     QLabel* status_ = nullptr;
     QTimer* clock_timer_ = nullptr;
     QSplitter* splitter_ = nullptr;  // the board column and the tabs
+    QAction* board_only_ = nullptr;  // View > Board only
     QTabWidget* tabs_ = nullptr;
     PlayPanel* play_ = nullptr;
     PlanPanel* plan_ = nullptr;
@@ -277,5 +320,6 @@ private:
     QAction* act_draw_ = nullptr;
     QAction* act_resign_ = nullptr;
     QAction* act_pause_ = nullptr;
+    QAction* act_copy_invite_ = nullptr;
     std::vector<QAction*> theme_actions_;
 };
