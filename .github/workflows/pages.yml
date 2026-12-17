@@ -28,10 +28,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Emscripten
-        uses: mymindstorm/setup-emsdk@v14
+        uses: mymindstorm/setup-emsdk@v16
         with:
           version: ${{ env.EMSDK_VERSION }}
           actions-cache-folder: emsdk-cache
@@ -40,7 +40,7 @@ jobs:
       # rebuilds Qt (about an hour); otherwise it's restored in seconds.
       - name: Cache Qt
         id: qt-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/Qt
           key: qt-${{ env.QT_VERSION }}-wasm_trimmed-${{ hashFiles('scripts/build-qt-wasm.sh') }}
@@ -67,8 +67,8 @@ jobs:
           cd build/wasm/src/ui
           cp index.html coi-serviceworker.js qtloader.js Chess.js Chess.wasm ../../../../_site/
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
 
@@ -80,4 +80,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
