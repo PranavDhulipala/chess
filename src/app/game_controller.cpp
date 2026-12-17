@@ -19,10 +19,10 @@ bool can_transition(GameState from, GameState to) {
     using S = GameState;
     if (from == to) return false;
     switch (to) {
-        case S::Idle: return true;
-        case S::PlayerToMove: return true;                 // the engine moved, analysis arrived, undo, resume
-        case S::EngineThinking: return true;               // the player moved, undo, resume
         case S::CoachAnalysing: return from == S::PlayerToMove;
+        case S::Idle:
+        case S::PlayerToMove:    // the engine moved, analysis arrived, undo, resume
+        case S::EngineThinking:  // the player moved, undo, resume
         case S::GameOver: return true;
     }
     return false;

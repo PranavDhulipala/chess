@@ -91,7 +91,7 @@ TEST(Planner, AGoodAnswerBecomesAProposal) {
     ScriptedModel model;
     ManualExecutor executor;
     Planner planner(model, nullptr, executor);
-    model.replies.push_back(RookOut);
+    model.replies.emplace_back(RookOut);
     std::optional<PlanOutcome> got;
     planner.plan(Position::start(), Color::White, "get my rook out first", [&](PlanOutcome o) { got = std::move(o); });
     executor.drain();
@@ -111,9 +111,9 @@ TEST(Planner, TheBoardSendsAWrongAnswerBackToBeFixed) {
     ScriptedModel model;
     ManualExecutor executor;
     Planner planner(model, nullptr, executor);
-    model.replies.push_back(R"({"understood": "", "impossible": "", "summary": "", "always": [],
+    model.replies.emplace_back(R"({"understood": "", "impossible": "", "summary": "", "always": [],
       "steps": [{"label": "x", "moves": 0, "rules": [{"kind": "reach", "piece": "e4", "square": "e5"}]}]})");
-    model.replies.push_back(RookOut);
+    model.replies.emplace_back(RookOut);
     std::optional<PlanOutcome> got;
     planner.plan(Position::start(), Color::White, "rook out", [&](PlanOutcome o) { got = std::move(o); });
     executor.drain();
@@ -129,15 +129,15 @@ TEST(Planner, GivesUpAfterTooManyWrongAnswersAndPassesOnImpossible) {
     ManualExecutor executor;
     Planner planner(model, nullptr, executor);
     planner.max_attempts = 2;
-    model.replies.push_back("nonsense");
-    model.replies.push_back("still nonsense");
+    model.replies.emplace_back("nonsense");
+    model.replies.emplace_back("still nonsense");
     std::optional<PlanOutcome> got;
     planner.plan(Position::start(), Color::White, "x", [&](PlanOutcome o) { got = std::move(o); });
     executor.drain();
     ASSERT_TRUE(got);
     EXPECT_FALSE(*got);
 
-    model.replies.push_back(R"({"understood": "", "impossible": "Black has no queen to hunt.", "summary": "", "always": [], "steps": []})");
+    model.replies.emplace_back(R"({"understood": "", "impossible": "Black has no queen to hunt.", "summary": "", "always": [], "steps": []})");
     got.reset();
     planner.plan(Position::start(), Color::White, "hunt the queen", [&](PlanOutcome o) { got = std::move(o); });
     executor.drain();
@@ -145,7 +145,7 @@ TEST(Planner, GivesUpAfterTooManyWrongAnswersAndPassesOnImpossible) {
     EXPECT_EQ(got->error(), "Black has no queen to hunt.");
 
     // Impossible wins even when the model also wrote steps.
-    model.replies.push_back(R"({"understood": "resign", "impossible": "Resigning isn't a move.", "summary": "", "always": [],
+    model.replies.emplace_back(R"({"understood": "resign", "impossible": "Resigning isn't a move.", "summary": "", "always": [],
         "steps": [{"label": "Resign", "moves": 0, "rules": [{"kind": "fuzzy", "idea": "resign"}]}]})");
     got.reset();
     planner.plan(Position::start(), Color::White, "resign first", [&](PlanOutcome o) { got = std::move(o); });
@@ -165,8 +165,8 @@ TEST(Planner, TheLastAnswerKeepsWhatTheBoardCanPlay) {
       "always": [{"kind": "only", "types": ["rook", "bishop", "pawn"]}],
       "steps": [{"label": "Out", "moves": 0, "rules": [{"kind": "reach", "piece": "a1", "square": "a3"}]},
                 {"label": "Centre", "moves": 0, "rules": [{"kind": "reach", "piece": "c1", "square": "d3"}]}]})";
-    model.replies.push_back(stubborn);
-    model.replies.push_back(stubborn);
+    model.replies.emplace_back(stubborn);
+    model.replies.emplace_back(stubborn);
     std::optional<PlanOutcome> got;
     planner.plan(Position::start(), Color::White, "only rooks and bishops", [&](PlanOutcome o) { got = std::move(o); });
     executor.drain();
@@ -184,7 +184,7 @@ TEST(Planner, AnOpenEndedLastStepOfConstraintsHoldsThroughout) {
     ScriptedModel model;
     ManualExecutor executor;
     Planner planner(model, nullptr, executor);
-    model.replies.push_back(R"({"understood": "no bishops", "impossible": "", "summary": "", "always": [],
+    model.replies.emplace_back(R"({"understood": "no bishops", "impossible": "", "summary": "", "always": [],
       "steps": [{"label": "Avoid bishops", "moves": 0, "rules": [{"kind": "keep", "piece": "c1"}, {"kind": "keep", "piece": "f1"}]}]})");
     std::optional<PlanOutcome> got;
     planner.plan(Position::start(), Color::White, "do not use bishops", [&](PlanOutcome o) { got = std::move(o); });
@@ -204,7 +204,7 @@ TEST(Planner, AnswersArriveOnTheExecutorAndStaleOnesAreDropped) {
     ManualExecutor executor;
     Planner planner(model, nullptr, executor);
 
-    model.replies.push_back(RookOut);
+    model.replies.emplace_back(RookOut);
     std::optional<PlanOutcome> got;
     planner.plan(Position::start(), Color::White, "rook out", [&](PlanOutcome o) { got = std::move(o); });
     EXPECT_FALSE(got);  // the model answered at once, but the answer waits for the executor
@@ -213,15 +213,15 @@ TEST(Planner, AnswersArriveOnTheExecutorAndStaleOnesAreDropped) {
     EXPECT_TRUE(got);
     EXPECT_FALSE(planner.busy());
 
-    model.replies.push_back(RookOut);
+    model.replies.emplace_back(RookOut);
     got.reset();
     planner.plan(Position::start(), Color::White, "rook out", [&](PlanOutcome o) { got = std::move(o); });
     planner.cancel();
     executor.drain();
     EXPECT_FALSE(got);  // cancelled: never called
 
-    model.replies.push_back(RookOut);
-    model.replies.push_back(RookOut);
+    model.replies.emplace_back(RookOut);
+    model.replies.emplace_back(RookOut);
     int first_calls = 0;
     got.reset();
     planner.plan(Position::start(), Color::White, "first", [&](PlanOutcome) { ++first_calls; });
@@ -254,7 +254,7 @@ TEST(Planner, StockfishSaysWhatItCosts) {
     ManualExecutor executor;
     ManualEngine engine;
     Planner planner(model, &engine, executor);
-    model.replies.push_back(RookOut);
+    model.replies.emplace_back(RookOut);
     std::optional<PlanOutcome> got;
     planner.plan(Position::start(), Color::White, "rook out", [&](PlanOutcome o) { got = std::move(o); });
     executor.drain();
@@ -278,7 +278,7 @@ TEST(Judge, KeepsOnlyCandidatesItNamed) {
     const std::vector<Move> candidates{*parse_uci(start, "e2e4"), *parse_uci(start, "g1f3")};
     EXPECT_EQ(read_judgement(start, R"({"why": "", "moves": ["Nf3", "Qh5", "e4", "Nf3"]})", candidates).size(), 2u);
     ScriptedModel model;
-    model.replies.push_back(R"({"why": "", "moves": ["Bb5"]})");  // not a candidate: then any candidate will do
+    model.replies.emplace_back(R"({"why": "", "moves": ["Bb5"]})");  // not a candidate: then any candidate will do
     LlmJudge judge(model);
     std::vector<Move> got;
     judge.judge_async(start, "idea", candidates, [&](std::vector<Move> m) { got = std::move(m); });

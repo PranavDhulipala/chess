@@ -320,7 +320,7 @@ TEST(NnueEval, AutoPicksAnAvailableBackend) {
 // the evaluator; at every node the incremental accumulators must equal a
 // refresh from scratch.
 void check_incremental(Evaluator& eval, Position& pos, int depth, int& nodes) {
-    Accumulator fresh;
+    Accumulator fresh{};
     eval.refresh(pos, fresh);
     ASSERT_EQ(eval.current().values, fresh.values) << pos.fen();
     ASSERT_EQ(eval.evaluate_incremental_raw(), eval.evaluate_raw(pos)) << pos.fen();

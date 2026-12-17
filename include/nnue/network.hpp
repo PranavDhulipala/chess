@@ -49,9 +49,9 @@ inline constexpr std::size_t PayloadBytes = 2 * Hidden + 2 * Inputs * Hidden + 4
  */
 struct Network {
     alignas(64) std::array<std::int16_t, Hidden> ft_bias{};
-    alignas(64) std::array<std::int16_t, Inputs * Hidden> ft_weights{};  // feature-major
+    alignas(64) std::array<std::int16_t, std::size_t{Inputs} * Hidden> ft_weights{};  // feature-major
     alignas(64) std::array<std::int32_t, L1> l1_bias{};
-    alignas(64) std::array<std::int8_t, L1 * 2 * Hidden> l1_weights{};  // row-major, one row per output
+    alignas(64) std::array<std::int8_t, std::size_t{L1} * 2 * Hidden> l1_weights{};  // row-major, one row per output
     alignas(64) std::array<std::int8_t, L1> out_weights{};
     std::int32_t out_bias = 0;
 

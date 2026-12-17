@@ -139,7 +139,7 @@ std::vector<double> typical_spacings(const std::vector<Corner>& corners, bool ho
     while (out.size() < MaxSpacings) {
         int best = 0, best_votes = 0;
         for (int b = 1; b <= longest; ++b) {
-            const int v = votes[static_cast<std::size_t>(b - 1)] + votes[static_cast<std::size_t>(b)] + votes[static_cast<std::size_t>(b + 1)];
+            const int v = votes[static_cast<std::size_t>(b - 1)] + votes[static_cast<std::size_t>(b)] + votes[static_cast<std::size_t>(b) + 1];
             if (v > best_votes) best = b, best_votes = v;
         }
         if (best_votes == 0) break;

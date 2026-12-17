@@ -389,7 +389,7 @@ std::vector<std::string> validate(const Strategy& s, const Position& pos) {
         if (const std::string problem = rule_problem(r, pos, s.side); !problem.empty()) errors.push_back(where + ": " + problem);
     };
 
-    if (s.steps.empty() && s.always.empty()) errors.push_back("the strategy has no steps");
+    if (s.steps.empty() && s.always.empty()) errors.emplace_back("the strategy has no steps");
     for (std::size_t i = 0; i < s.always.size(); ++i) {
         const std::string where = std::format("always rule {}", i + 1);
         if (is_goal(s.always[i].kind)) errors.push_back(where + ": only Keep and Only rules can hold for the whole strategy");

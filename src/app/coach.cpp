@@ -39,7 +39,7 @@ std::string_view grade_symbol(Grade g) {
         case Grade::Brilliant: return "!!";
         case Grade::Great: return "!";
         case Grade::Best: return "★";
-        case Grade::Excellent: return "✓";
+        case Grade::Excellent:
         case Grade::Good: return "✓";
         case Grade::Inaccuracy: return "?!";
         case Grade::Mistake: return "?";

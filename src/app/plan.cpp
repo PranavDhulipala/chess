@@ -79,7 +79,7 @@ bool reached_last_rank(Piece piece, Square s) {
 }  // namespace
 
 std::array<int, 64> reach_distances(const Position& pos, Square from) {
-    std::array<int, 64> dist;
+    std::array<int, 64> dist{};
     dist.fill(-1);
     if (from == NoSquare || pos.at(from).empty()) return dist;
     const Piece piece = pos.at(from);

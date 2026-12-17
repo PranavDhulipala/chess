@@ -92,7 +92,7 @@ struct Plans : ::testing::Test {
     ManualExecutor executor;
     ManualClock time;
     GameController gc{player, coach, executor, time};
-    Move m(std::string_view uci) { return *parse_uci(gc.game().position(), uci); }
+    Move m(std::string_view uci) const { return *parse_uci(gc.game().position(), uci); }
 };
 
 }  // namespace

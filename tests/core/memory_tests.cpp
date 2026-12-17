@@ -49,7 +49,8 @@ void* operator new(std::size_t size) {
     throw std::bad_alloc();
 }
 void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+// The analyzer models the standard delete, not this replacement, and reports a double free.
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }  // NOLINT(clang-analyzer-cplusplus.NewDelete)
 // The standard library's array and nothrow forms forward to the two above,
 // but a sanitizer runtime (ASan) replaces them with its own, which would pair
 // ASan's nothrow new (gtest uses it) with our free(): "alloc-dealloc-mismatch".

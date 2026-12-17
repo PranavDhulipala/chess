@@ -73,7 +73,7 @@ std::array<float, Pixels> sample(const Image& image, double x0, double y0, doubl
             float sum = 0;
             for (int y = ya; y < yb; ++y)
                 for (int x = xa; x < xb; ++x) sum += image.grey(x, y);
-            grey[static_cast<std::size_t>(v * InputSide + u)] = sum / static_cast<float>((yb - ya) * (xb - xa));
+            grey[static_cast<std::size_t>(v) * InputSide + static_cast<std::size_t>(u)] = sum / static_cast<float>((yb - ya) * (xb - xa));
         }
     }
     return grey;
@@ -113,7 +113,7 @@ Piece class_piece(int cls) {
 
 // The activations of one forward pass, kept for the backward pass.
 struct SquareNet::Pass {
-    std::array<std::array<float, PatchInputs>, Places * Places> patches;
+    std::array<std::array<float, PatchInputs>, std::size_t{Places} * Places> patches;
     std::array<float, Features> z0, a0;
     std::array<float, Hidden> z1, a1;
     std::array<float, Classes> logits;
@@ -137,9 +137,12 @@ void SquareNet::forward(std::span<const float, Inputs> input, Pass& p) const {
         const int left = place % Places * Stride, top = place / Places * Stride;
         for (int channel = 0; channel < 2; ++channel)
             for (int y = 0; y < Patch; ++y)
-                for (int x = 0; x < Patch; ++x) *patch++ = input[static_cast<std::size_t>(channel * Pixels + (top + y) * InputSide + left + x)];
+                for (int x = 0; x < Patch; ++x) {
+                    const int at = channel * Pixels + (top + y) * InputSide + left + x;
+                    *patch++ = input[static_cast<std::size_t>(at)];
+                }
         train::dense_forward(w + Layers[0].weights, w + biases(Layers[0]), p.patches[static_cast<std::size_t>(place)].data(),
-                             p.z0.data() + place * Filters, Filters, PatchInputs);
+                             p.z0.data() + static_cast<std::ptrdiff_t>(place) * Filters, Filters, PatchInputs);
     }
     train::clipped_relu_forward(p.z0.data(), p.a0.data(), Features);
     train::dense_forward(w + Layers[1].weights, w + biases(Layers[1]), p.a0.data(), p.z1.data(), Hidden, Features);
@@ -149,10 +152,10 @@ void SquareNet::forward(std::span<const float, Inputs> input, Pass& p) const {
 
 int SquareNet::classify(std::span<const float, Inputs> input) const {
     // The square and its mirror image (pieces face either way across sets) vote together.
-    std::array<float, Inputs> mirrored;
+    std::array<float, Inputs> mirrored{};
     std::ranges::copy(input, mirrored.begin());
     for (auto row = mirrored.begin(); row != mirrored.end(); row += InputSide) std::reverse(row, row + InputSide);
-    Pass p, q;
+    Pass p{}, q{};
     forward(input, p);
     forward(mirrored, q);
     for (std::size_t k = 0; k < p.logits.size(); ++k) p.logits[k] += q.logits[k];
@@ -160,7 +163,7 @@ int SquareNet::classify(std::span<const float, Inputs> input) const {
 }
 
 float SquareNet::backward(std::span<const float, Inputs> input, int label, std::span<float> grads) const {
-    Pass p;
+    Pass p{};
     forward(input, p);
     // Softmax cross-entropy: dL/dlogit = softmax - one_hot(label).
     const float top = std::ranges::max(p.logits);
@@ -180,7 +183,7 @@ float SquareNet::backward(std::span<const float, Inputs> input, int label, std::
     train::dense_backward(w + Layers[1].weights, p.a0.data(), d1.data(), g + Layers[1].weights, g + biases(Layers[1]), d0.data(), Hidden, Features);
     train::clipped_relu_backward(p.z0.data(), d0.data(), d0.data(), Features);
     for (int place = 0; place < Places * Places; ++place)
-        train::dense_backward(w + Layers[0].weights, p.patches[static_cast<std::size_t>(place)].data(), d0.data() + place * Filters,
+        train::dense_backward(w + Layers[0].weights, p.patches[static_cast<std::size_t>(place)].data(), d0.data() + static_cast<std::ptrdiff_t>(place) * Filters,
                               g + Layers[0].weights, g + biases(Layers[0]), static_cast<float*>(nullptr), Filters, PatchInputs);
     return loss;
 }
@@ -211,7 +214,7 @@ std::vector<std::byte> SquareNet::save() const {
 }
 
 std::expected<SquareNet, std::string> SquareNet::load(std::span<const std::byte> bytes) {
-    std::size_t expected = 7 * 4;
+    std::size_t expected = std::size_t{7} * 4;
     for (const Layer& l : Layers) expected += static_cast<std::size_t>(l.out) * (1 + l.in + 4);
     if (bytes.size() < 8) return std::unexpected("not a square classifier weights file (too short)");
     nnue::LittleEndianReader in(bytes);
@@ -223,7 +226,8 @@ std::expected<SquareNet, std::string> SquareNet::load(std::span<const std::byte>
     SquareNet net;
     for (const Layer& l : Layers) {
         for (int j = 0; j < l.out; ++j) {
-            const int e = in.read<std::int8_t>();
+            // A signed 8-bit exponent; clang-tidy sees only signed char.
+            const int e = in.read<std::int8_t>();  // NOLINT(bugprone-signed-char-misuse)
             float* row = net.params_.data() + l.weights + static_cast<std::size_t>(j) * l.in;
             for (int i = 0; i < l.in; ++i) row[i] = static_cast<float>(std::ldexp(static_cast<double>(in.read<std::int8_t>()), e));
         }

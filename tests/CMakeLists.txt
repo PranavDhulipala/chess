@@ -10,7 +10,11 @@ if(NOT GTest_FOUND)
         DOWNLOAD_EXTRACT_TIMESTAMP ON)
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    # clang-tidy checks our code, not GoogleTest's.
+    set(chess_tidy "${CMAKE_CXX_CLANG_TIDY}")
+    unset(CMAKE_CXX_CLANG_TIDY)
     FetchContent_MakeAvailable(googletest)
+    set(CMAKE_CXX_CLANG_TIDY "${chess_tidy}")
 endif()
 include(GoogleTest)
 

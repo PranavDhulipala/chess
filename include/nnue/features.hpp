@@ -62,7 +62,7 @@ struct DirtyPieces {
     /** @brief A piece on a square. */
     struct Entry {
         Piece piece;
-        Square square;
+        Square square{};
     };
     std::array<Entry, 2> added{};    // the first n_added are valid
     std::array<Entry, 2> removed{};  // the first n_removed are valid

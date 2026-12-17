@@ -20,7 +20,7 @@ std::expected<Recognition, std::string> recognize(const Image& image, const Squa
     for (int row = 0; row < 8; ++row)
         for (int col = 0; col < 8; ++col) {
             const Piece p = class_piece(net.classify(square_input(image, *board, col, row)));
-            seen[static_cast<std::size_t>(row * 8 + col)] = p;
+            seen[static_cast<std::size_t>(row) * 8 + static_cast<std::size_t>(col)] = p;
             if (p.empty()) continue;
             ++out.piece_count;
             const double weight = p.type == PieceType::King ? 4 : 1;
@@ -30,7 +30,7 @@ std::expected<Recognition, std::string> recognize(const Image& image, const Squa
     for (int row = 0; row < 8; ++row)
         for (int col = 0; col < 8; ++col) {
             const Square s = out.white_at_bottom ? make_square(col, 7 - row) : make_square(7 - col, row);
-            out.pieces[static_cast<std::size_t>(s)] = seen[static_cast<std::size_t>(row * 8 + col)];
+            out.pieces[static_cast<std::size_t>(s)] = seen[static_cast<std::size_t>(row) * 8 + static_cast<std::size_t>(col)];
         }
     return out;
 }

@@ -55,7 +55,7 @@ inline constexpr std::array<TensorInfo, 6> Tensors{{
     {Tensor::W1, "W1", std::size_t{Inputs} * Hidden + Hidden, std::size_t{L1} * 2 * Hidden},
     {Tensor::b1, "b1", std::size_t{Inputs} * Hidden + Hidden + std::size_t{L1} * 2 * Hidden, L1},
     {Tensor::w2, "w2", std::size_t{Inputs} * Hidden + Hidden + std::size_t{L1} * 2 * Hidden + L1, L1},
-    {Tensor::b2, "b2", std::size_t{Inputs} * Hidden + Hidden + std::size_t{L1} * 2 * Hidden + 2 * L1, 1},
+    {Tensor::b2, "b2", std::size_t{Inputs} * Hidden + Hidden + std::size_t{L1} * 2 * Hidden + std::size_t{2} * L1, 1},
 }};
 
 /** @brief Total number of parameters: 196,608 + 256 + 16,384 + 32 + 32 + 1 = 213,313. */

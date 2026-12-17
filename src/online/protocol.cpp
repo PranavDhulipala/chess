@@ -17,7 +17,7 @@ namespace {
 
 // Enough for the longest game (a few thousand plies) with room to spare;
 // anything bigger is someone else's junk.
-constexpr std::size_t MaxWire = 64 * 1024;
+constexpr std::size_t MaxWire = std::size_t{64} * 1024;
 constexpr int MaxPly = 10'000;
 constexpr double MaxMillis = 1e11;
 constexpr double MaxClock = 9e15;  // a clock reading in ms (exact in a double)

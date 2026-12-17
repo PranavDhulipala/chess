@@ -40,7 +40,7 @@ std::int32_t propagate_scalar(const NetworkView& net, const std::int16_t* stm, c
         input[Hidden + h] = static_cast<std::uint8_t>(clipped_relu(nstm[h]));
     }
     std::int32_t output = net.out_bias;
-    for (int j = 0; j < L1; ++j) {
+    for (std::ptrdiff_t j = 0; j < L1; ++j) {
         const std::int8_t* row = net.l1_weights + j * 2 * Hidden;
         std::int32_t sum = net.l1_bias[j];
         for (int i = 0; i < 2 * Hidden; ++i) sum += input[i] * row[i];

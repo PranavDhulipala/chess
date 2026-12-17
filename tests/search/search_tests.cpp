@@ -367,17 +367,17 @@ TEST(LazySmp, FindsTheSameMates) {
 }
 
 TEST(LazySmp, HelpersSearchToo) {
+    // A fixed depth, not a time limit: the coverage build is many times slower
+    // (in 300 ms it reached only depth 3 there).
     Options smp;
     smp.threads = 4;
-    Search s(smp);
-    Limits limits;
-    limits.movetime = 300ms;
-    const Result r = s.go(fen(Middlegame), {}, limits);
-    EXPECT_GT(r.depth, 3);
-    const Position p = fen(Middlegame);
-    EXPECT_TRUE(is_legal(p, r.best));
-    // Four threads for 300 ms visit far more nodes than one thread's depth-4 search.
-    EXPECT_GT(r.nodes, search_depth(Middlegame, 4).nodes);
+    const Result single = search_depth(Middlegame, 7);
+    const Result r = search_depth(Middlegame, 7, smp);
+    EXPECT_EQ(r.depth, 7);
+    EXPECT_TRUE(is_legal(fen(Middlegame), r.best));
+    // The count covers every thread, so the helpers' work shows up on top of
+    // what one thread needs for the same depth.
+    EXPECT_GT(r.nodes, single.nodes);
 }
 
 // ---------------------------------------------------------------------------

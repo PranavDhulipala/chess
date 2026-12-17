@@ -86,10 +86,14 @@ jobs:
         run: cmake --build --preset linux-gcc-coverage
       - name: Test
         run: ctest --preset linux-gcc-coverage --timeout 600
+      # Threads (Lazy SMP, the trainer) race on gcov's counters, which can
+      # leave a branch count negative (GCC bug 68080); gcovr would reject the
+      # whole report. Atomic counters would fix it but slow the timed tests.
       - name: Report
         run: |
           mkdir -p coverage
-          gcovr --gcov-executable gcov-14 --root . --filter 'src/' --filter 'include/' --exclude 'src/ui/' --exclude 'include/ui/' \
+          gcovr --gcov-executable gcov-14 --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
+                --root . --filter 'src/' --filter 'include/' --exclude 'src/ui/' --exclude 'include/ui/' \
                 --html-details coverage/index.html --xml coverage/coverage.xml --print-summary \
                 build/linux-gcc-coverage
       - uses: actions/upload-artifact@v7

@@ -39,8 +39,8 @@ Real sigmoid(Real x) {
 // Everything the backward pass needs from the forward pass of one sample.
 template <class Real>
 struct Activations {
-    std::array<Real, 2 * Hidden> z0;  // [z0s, z0n]: accumulators before the clipped ReLU
-    std::array<Real, 2 * Hidden> a;   // crelu(z0)
+    std::array<Real, std::size_t{2} * Hidden> z0;  // [z0s, z0n]: accumulators before the clipped ReLU
+    std::array<Real, std::size_t{2} * Hidden> a;   // crelu(z0)
     std::array<Real, L1> z1;
     std::array<Real, L1> h;
     Real y;
@@ -74,7 +74,7 @@ void forward_into(const FloatNetwork<Real>& net, const Sample& s, Activations<Re
 
 template <class Real>
 Real forward(const FloatNetwork<Real>& net, const Sample& sample) {
-    Activations<Real> act;
+    Activations<Real> act{};
     forward_into(net, sample, act);
     return act.y;
 }
@@ -101,9 +101,9 @@ double accumulate_gradients(const FloatNetwork<Real>& net, std::span<const Sampl
     Real* gb2 = g + info(Tensor::b2).offset;
     const Real inv_batch = Real(1) / static_cast<Real>(batch_size);
 
-    Activations<Real> act;
-    std::array<Real, L1> dz1;
-    std::array<Real, 2 * Hidden> dz0;  // dL/da, then masked in place into dL/dz0
+    Activations<Real> act{};
+    std::array<Real, L1> dz1{};
+    std::array<Real, std::size_t{2} * Hidden> dz0{};  // dL/da, then masked in place into dL/dz0
     double sse = 0;
     for (const Sample& s : samples) {
         forward_into(net, s, act);

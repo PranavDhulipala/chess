@@ -81,7 +81,7 @@ std::int32_t Evaluator::propagate(const Accumulator& acc, Color stm) const {
 }
 
 std::int32_t Evaluator::evaluate_raw(const Position& pos) const {
-    Accumulator acc;
+    Accumulator acc{};
     refresh(pos, acc);
     return propagate(acc, pos.side_to_move());
 }

@@ -10,6 +10,7 @@
  * The results must equal the scalar kernels exactly: every operation below is
  * the integer operation the scalar code does, just 16 or 32 lanes at a time.
  */
+#include <cstddef>
 #include <immintrin.h>
 
 #include "nnue/layout.hpp"
@@ -39,16 +40,16 @@ void update_avx2(const std::int16_t* src, std::int16_t* dst, const std::int16_t*
     // has. Load the accumulator once, stream every changed row through it,
     // store once (instead of a load/store per row).
     __m256i acc[Chunks16];
-    for (int c = 0; c < Chunks16; ++c) acc[c] = load(src + 16 * c);
+    for (std::ptrdiff_t c = 0; c < Chunks16; ++c) acc[c] = load(src + 16 * c);
     for (int i = 0; i < n_added; ++i) {
         const std::int16_t* row = ft_weights + static_cast<long long>(added[i]) * Hidden;
-        for (int c = 0; c < Chunks16; ++c) acc[c] = _mm256_add_epi16(acc[c], load(row + 16 * c));
+        for (std::ptrdiff_t c = 0; c < Chunks16; ++c) acc[c] = _mm256_add_epi16(acc[c], load(row + 16 * c));
     }
     for (int i = 0; i < n_removed; ++i) {
         const std::int16_t* row = ft_weights + static_cast<long long>(removed[i]) * Hidden;
-        for (int c = 0; c < Chunks16; ++c) acc[c] = _mm256_sub_epi16(acc[c], load(row + 16 * c));
+        for (std::ptrdiff_t c = 0; c < Chunks16; ++c) acc[c] = _mm256_sub_epi16(acc[c], load(row + 16 * c));
     }
-    for (int c = 0; c < Chunks16; ++c) store(dst + 16 * c, acc[c]);
+    for (std::ptrdiff_t c = 0; c < Chunks16; ++c) store(dst + 16 * c, acc[c]);
 }
 
 std::int32_t propagate_avx2(const NetworkView& net, const std::int16_t* stm, const std::int16_t* nstm) {
@@ -57,8 +58,8 @@ std::int32_t propagate_avx2(const NetworkView& net, const std::int16_t* stm, con
     const __m256i zero = _mm256_setzero_si256();
     const __m256i qa = _mm256_set1_epi16(QA);
     const std::int16_t* sides[2] = {stm, nstm};
-    for (int side = 0; side < 2; ++side) {
-        for (int c = 0; c < Hidden / 32; ++c) {
+    for (std::ptrdiff_t side = 0; side < 2; ++side) {
+        for (std::ptrdiff_t c = 0; c < Hidden / 32; ++c) {
             const __m256i a = _mm256_min_epi16(_mm256_max_epi16(load(sides[side] + 32 * c), zero), qa);
             const __m256i b = _mm256_min_epi16(_mm256_max_epi16(load(sides[side] + 32 * c + 16), zero), qa);
             // packus works per 128-bit lane: [a0..7 b0..7 | a8..15 b8..15].
@@ -72,10 +73,10 @@ std::int32_t propagate_avx2(const NetworkView& net, const std::int16_t* stm, con
     // so it never saturates and the result is exact.
     const __m256i ones = _mm256_set1_epi16(1);
     std::int32_t output = net.out_bias;
-    for (int j = 0; j < L1; ++j) {
+    for (std::ptrdiff_t j = 0; j < L1; ++j) {
         const std::int8_t* row = net.l1_weights + j * 2 * Hidden;
         __m256i sum = _mm256_setzero_si256();
-        for (int c = 0; c < 2 * Hidden / 32; ++c) {
+        for (std::ptrdiff_t c = 0; c < 2 * Hidden / 32; ++c) {
             const __m256i pairs = _mm256_maddubs_epi16(load(input + 32 * c), load(row + 32 * c));
             sum = _mm256_add_epi32(sum, _mm256_madd_epi16(pairs, ones));
         }

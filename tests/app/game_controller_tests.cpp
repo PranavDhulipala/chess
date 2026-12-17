@@ -42,7 +42,7 @@ struct Fixture : ::testing::Test {
 
     Fixture() { gc.add_listener(&rec); }
 
-    Move m(std::string_view uci) { return *parse_uci(gc.game().position(), uci); }
+    Move m(std::string_view uci) const { return *parse_uci(gc.game().position(), uci); }
     void engine_replies(std::string uci = {}) {
         player.reply(std::move(uci));
         executor.drain();

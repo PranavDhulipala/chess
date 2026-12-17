@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <format>
 #include <memory>
 #include <print>
@@ -64,8 +65,9 @@ constexpr std::string_view Usage =
 
 template <class T>
 bool parse_number(std::string_view text, T& out) {
-    const auto* end = text.data() + text.size();
-    const auto [ptr, ec] = std::from_chars(text.data(), end, out);
+    const char* first = std::to_address(text.begin());
+    const char* end = std::to_address(text.end());
+    const auto [ptr, ec] = std::from_chars(first, end, out);
     return ec == std::errc{} && ptr == end;
 }
 
@@ -153,9 +155,7 @@ int check_export(const std::string& path, const FloatNetwork<float>& net, std::s
     return 0;
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
     Args args;
     if (!parse_args(argc, argv, args)) {
         std::print(stderr, "{}", Usage);
@@ -229,4 +229,20 @@ int main(int argc, char** argv) {
     }
     std::print("wrote {}\n", args.out);
     return check_export(args.out, net, data);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    // Out of memory or a CUDA failure throws: report it instead of aborting.
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) {
+        std::fputs("error: ", stderr);
+        std::fputs(e.what(), stderr);
+        std::fputs("\n", stderr);
+    } catch (...) {
+        std::fputs("error: unknown exception\n", stderr);
+    }
+    return 1;
 }

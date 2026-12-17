@@ -165,9 +165,9 @@ private:
     Millis elapsed() const { return std::chrono::duration_cast<Millis>(Clock::now() - start_); }
     void update_pv(int ply, const Move& m) {
         auto& line = pv_[static_cast<std::size_t>(ply)];
-        const auto& child = pv_[static_cast<std::size_t>(ply + 1)];
+        const auto& child = pv_[static_cast<std::size_t>(ply) + 1];
         line[static_cast<std::size_t>(ply)] = m;
-        const int child_len = pv_len_[static_cast<std::size_t>(ply + 1)];
+        const int child_len = pv_len_[static_cast<std::size_t>(ply) + 1];
         for (int i = ply + 1; i < child_len; ++i) line[static_cast<std::size_t>(i)] = child[static_cast<std::size_t>(i)];
         pv_len_[static_cast<std::size_t>(ply)] = std::max(child_len, ply + 1);
     }
@@ -278,7 +278,8 @@ int Worker::qsearch(int alpha, int beta, int ply) {
     else pos_.generate<GenType::Captures>(moves);
     if (in_check && moves.empty()) return mated_in(ply);
 
-    std::array<int, MoveList::Capacity> scores;
+    // score_moves fills the first moves.size(); zeroing the rest every node costs time.
+    std::array<int, MoveList::Capacity> scores;  // NOLINT(cppcoreguidelines-pro-type-member-init)
     score_moves(moves, scores, Move{}, ply);
     for (std::size_t i = 0; i < moves.size(); ++i) {
         pick_best(moves, scores, i);
@@ -352,7 +353,8 @@ int Worker::negamax(int alpha, int beta, int depth, int ply, bool null_allowed) 
     if (moves.empty()) return in_check ? mated_in(ply) : 0;  // checkmate or stalemate
     if (root && !limits_.searchmoves.empty()) filter(moves, limits_.searchmoves, true);   // go searchmoves
     if (root && !excluded_.empty()) filter(moves, excluded_, false);                          // MultiPV
-    std::array<int, MoveList::Capacity> scores;
+    // score_moves fills the first moves.size(); zeroing the rest every node costs time.
+    std::array<int, MoveList::Capacity> scores;  // NOLINT(cppcoreguidelines-pro-type-member-init)
     score_moves(moves, scores, tt_move, ply);
 
     const int old_alpha = alpha;

@@ -57,3 +57,6 @@ FormatStyle: file
 CheckOptions:
   - key: performance-unnecessary-value-param.AllowedTypes
     value: 'SearchRequest;SearchCallback'
+  # Network weights are std::int8_t numbers, not characters.
+  - key: bugprone-signed-char-misuse.CharTypdefsToIgnore
+    value: 'std::int8_t;int8_t'

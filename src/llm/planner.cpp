@@ -90,13 +90,13 @@ std::vector<std::string> board_problems(PlanProposal& proposal, const Position& 
     const std::span<const Position> positions(&pos, 1);
     const StrategyState state = track_strategy(s, positions, {});
     if (state.finished(s) && s.always.empty())
-        problems.push_back("every step is already done on this board: the plan would do nothing");
+        problems.emplace_back("every step is already done on this board: the plan would do nothing");
     if (pos.side_to_move() == s.side) {
         const StrategyMoves now = strategy_moves(s, state, pos);
         if (now.mode == StrategyMode::Broken)
-            problems.push_back("the constraints leave no legal move right now: loosen the \"only\" or \"keep\" rules");
+            problems.emplace_back("the constraints leave no legal move right now: loosen the \"only\" or \"keep\" rules");
         if (now.mode == StrategyMode::Stuck)
-            problems.push_back("no allowed move makes progress on the first step: an \"only\" or \"keep\" rule blocks "
+            problems.emplace_back("no allowed move makes progress on the first step: an \"only\" or \"keep\" rule blocks "
                                "the pieces it needs (castling, for one, needs the pieces between king and rook to move)");
         proposal.mode_now = now.mode;
         proposal.moves_now = now.moves.size();

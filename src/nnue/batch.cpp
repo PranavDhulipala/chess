@@ -12,7 +12,7 @@
 namespace chess::nnue {
 
 PositionBatch::PositionBatch(std::size_t capacity)
-    : capacity_(capacity), indices_(2 * MaxActive * capacity, Padding) {
+    : capacity_(capacity), indices_(std::size_t{2} * MaxActive * capacity, Padding) {
     if (capacity == 0) throw std::invalid_argument("PositionBatch: capacity must be > 0");
 }
 
@@ -50,7 +50,7 @@ void evaluate_batch_cpu(const Network& net, const PositionBatch& batch, std::spa
     // 1. Feature transformer, one position at a time (sparse: a gather of
     //    ~32 rows), then the clipped activations are written transposed into
     //    the SoA matrix act[i][b], i = 0..511 (stm accumulator, then other).
-    std::vector<std::uint8_t> act(2 * Hidden * n);
+    std::vector<std::uint8_t> act(std::size_t{2} * Hidden * n);
     std::int16_t acc[Hidden];
     for (std::size_t b = 0; b < n; ++b) {
         for (int p = 0; p < 2; ++p) {
@@ -78,7 +78,8 @@ void evaluate_batch_cpu(const Network& net, const PositionBatch& batch, std::spa
             const std::uint8_t* a = act.data() + static_cast<std::size_t>(i) * n;
             for (std::size_t b = 0; b < n; ++b) sum[b] += w * a[b];  // contiguous in b: vectorizes
         }
-        const std::int32_t w_out = net.out_weights[static_cast<std::size_t>(j)];
+        // An int8 weight; clang-tidy sees only signed char here.
+        const std::int32_t w_out = net.out_weights[static_cast<std::size_t>(j)];  // NOLINT(bugprone-signed-char-misuse)
         for (std::size_t b = 0; b < n; ++b) out[b] += clipped_relu(sum[b] >> QBShift) * w_out;
     }
 }

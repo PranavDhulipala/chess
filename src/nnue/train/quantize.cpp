@@ -24,7 +24,8 @@ namespace {
 
 template <class Int, std::size_t N>
 void quantize_into(std::span<const float> from, int scale, std::array<Int, N>& to) {
-    constexpr auto lo = static_cast<std::int64_t>(std::numeric_limits<Int>::min());
+    // Int is std::int8_t or std::int16_t, a number; clang-tidy sees only signed char.
+    constexpr auto lo = static_cast<std::int64_t>(std::numeric_limits<Int>::min());  // NOLINT(bugprone-signed-char-misuse)
     constexpr auto hi = static_cast<std::int64_t>(std::numeric_limits<Int>::max());
     for (std::size_t i = 0; i < N; ++i) to[i] = static_cast<Int>(quantize_value(from[i], scale, lo, hi));
 }
