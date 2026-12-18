@@ -36,8 +36,8 @@ void fill(Image& image, double x, double y, double w, double h, Rgb c, double al
 }
 
 void disc(Image& image, double cx, double cy, double r, Rgb c) {
-    for (int y = static_cast<int>(cy - r); y <= static_cast<int>(cy + r); ++y)
-        for (int x = static_cast<int>(cx - r); x <= static_cast<int>(cx + r); ++x)
+    for (int y = std::max(0, static_cast<int>(cy - r)); y <= std::min(image.height - 1, static_cast<int>(cy + r)); ++y)
+        for (int x = std::max(0, static_cast<int>(cx - r)); x <= std::min(image.width - 1, static_cast<int>(cx + r)); ++x)
             if (std::hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) std::copy(c.begin(), c.end(), image.at(x, y));
 }
 
@@ -88,7 +88,15 @@ TEST_P(FindBoard, FindsTheSquaresInAWindow) {
 INSTANTIATE_TEST_SUITE_P(Placements, FindBoard,
                          ::testing::Values(Placement{400, 260, 7, 33, 23.5}, Placement{900, 500, 120, 60, 40},
                                            Placement{700, 491, 0, 0, 61.25}, Placement{1400, 900, 200.5, 100.25, 90.4},
-                                           Placement{1920, 1080, 450, 140, 100}));
+                                           Placement{1920, 1080, 450, 140, 100},
+                                           // A phone screenshot of just the board, its bottom fifth of a row cropped.
+                                           Placement{588, 575, 0, 0, 73.5}));
+
+TEST(FindBoard, ABoardCutInHalfSaysSo) {
+    const auto board = find_board(screenshot(588, 552, 0, 0, 73.5));  // half the bottom row is missing
+    ASSERT_FALSE(board);
+    EXPECT_NE(board.error().find("cut off"), std::string::npos) << board.error();
+}
 
 TEST(FindBoard, NoBoardSaysWhy) {
     Image image(800, 500);

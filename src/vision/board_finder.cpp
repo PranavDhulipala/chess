@@ -28,6 +28,7 @@ constexpr std::size_t MaxSpacings = 6;  // square sizes tried, most common corne
 constexpr int MinLatticeCorners = 20;  // of 49: the rest may hide under highlights and arrows
 constexpr int MinMatchingSquares = 52;
 constexpr int MinSquareContrast = 30;
+constexpr double MaxCrop = 0.25;  // of a square, at the picture's edge
 
 constexpr char NoBoard[] =
     "No chessboard found: the picture has no 8x8 grid of light and dark squares. "
@@ -266,7 +267,9 @@ std::expected<BoardRect, std::string> find_board(const Image& image) {
     const std::vector<Corner> corners = find_corners(image);
     // Other things in the window can make corners too: try the likeliest
     // square sizes and keep the one that explains the most corners.
-    const int longest = std::min(image.width, image.height) / 8 + 1;
+    // A screenshot may crop the board's last row a little, so the square can
+    // be bigger than the short side allows.
+    const int longest = std::max(image.width, image.height) / 8 + 1;
     const std::vector<double> rows = typical_spacings(corners, false, longest);
     Lattice lattice;
     double sx = 0, sy = 0;
@@ -286,8 +289,11 @@ std::expected<BoardRect, std::string> find_board(const Image& image) {
         if (!fit_line(lattice, 0, 2, x0, sx) || !fit_line(lattice, 1, 3, y0, sy)) return std::unexpected(NoBoard);
     }
     const BoardRect found{x0, y0, 8 * sx, 8 * sy};
+    // The edge squares may be cropped by up to MaxCrop of a square: sampling
+    // repeats the edge pixels, and the piece is still mostly there.
     const auto inside = [&](const BoardRect& b) {
-        return b.x >= -1 && b.y >= -1 && b.x + b.width <= image.width + 1 && b.y + b.height <= image.height + 1;
+        const double mx = 1 + MaxCrop * b.width / 8, my = 1 + MaxCrop * b.height / 8;
+        return b.x >= -mx && b.y >= -my && b.x + b.width <= image.width + mx && b.y + b.height <= image.height + my;
     };
     if (!inside(found)) return std::unexpected("The board is cut off at the edge of the picture: paste a screenshot of the whole board.");
     // A whole line of corners can hide under highlights or arrows and shift
