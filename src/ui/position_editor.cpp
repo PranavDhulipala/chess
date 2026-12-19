@@ -116,13 +116,16 @@ PositionEditor::PositionEditor(QWidget* parent) : QWidget(parent) {
 
     auto* playRow = new QHBoxLayout;
     me_ = new QComboBox;
-    me_->addItems({tr("I play White"), tr("I play Black")});
+    me_->addItems({tr("I play White"), tr("I play Black"), tr("I play both sides")});
     play_ = new QPushButton(tr("Play from here"));
     playRow->addWidget(me_);
     playRow->addWidget(play_, 1);
     layout->addLayout(playRow);
     connect(play_, &QPushButton::clicked, this, [this] {
-        if (const auto p = Position::from_fen(fen())) emit playRequested(*p, me_->currentIndex() == 0 ? Color::White : Color::Black);
+        const auto p = Position::from_fen(fen());
+        if (!p) return;
+        const std::optional<Color> sides[] = {Color::White, Color::Black, std::nullopt};
+        emit playRequested(*p, sides[me_->currentIndex()]);
     });
     layout->addStretch();
 }

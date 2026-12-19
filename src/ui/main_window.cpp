@@ -479,13 +479,21 @@ void MainWindow::openNewGameDialog() {
     else new_game_dialog_->open();
 }
 
-void MainWindow::startGame(const Position& start, Color me) {
+void MainWindow::startGame(const Position& start, std::optional<Color> me) {
     const EngineChoice choice = choose_engine(options_.engine, engines_.player != nullptr);
     engine_kind_ = choice.engine;
+    if (!me) {
+        // The side to move is "mine" so the engine never starts; then it gets no side at all.
+        play_->setSummary(tr("<b>From a position: you play both sides.</b>"));
+        beginGame(start, start.side_to_move());
+        flipped_ = false;  // White at the bottom, as in the editor
+        setEnginePlays(~start.side_to_move(), false);
+        return;
+    }
     play_->setSummary(tr("<b>From a position: you play %1 against the %2 (level %3).</b>")
-                          .arg(colorName(me), qs(engine_name(engine_kind_)))
+                          .arg(colorName(*me), qs(engine_name(engine_kind_)))
                           .arg(options_.level));
-    beginGame(start, me);
+    beginGame(start, *me);
 }
 
 void MainWindow::beginGame(const Position& start, Color me) {

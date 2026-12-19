@@ -214,9 +214,9 @@ private:
      * @brief A game from a position (the editor's "Play from here"), with the
      *        current options' engine, level and clock.
      * @param start The starting position.
-     * @param me The side the user plays.
+     * @param me The side the user plays; nullopt for both sides, with no engine.
      */
-    void startGame(const chess::Position& start, chess::Color me);
+    void startGame(const chess::Position& start, std::optional<chess::Color> me);
     /**
      * @brief What every new game shares: settings, opponent, a clean view, and the controller's new_game().
      * @param start The starting position.

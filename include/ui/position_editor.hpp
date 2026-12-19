@@ -78,9 +78,9 @@ signals:
     /**
      * @brief "Play from here" was clicked with a legal position that has moves.
      * @param start The position.
-     * @param me The side the user chose to play.
+     * @param me The side the user chose to play; nullopt for both sides.
      */
-    void playRequested(const chess::Position& start, chess::Color me);
+    void playRequested(const chess::Position& start, std::optional<chess::Color> me);
 
 protected:
     /** @brief Accepts dragged pictures and files. */
