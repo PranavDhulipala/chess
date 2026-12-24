@@ -68,7 +68,7 @@ jobs:
           cp index.html coi-serviceworker.js qtloader.js Chess.js Chess.wasm ../../../../_site/
 
       - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
